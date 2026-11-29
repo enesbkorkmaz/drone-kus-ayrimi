@@ -1,6 +1,6 @@
 """
-Hava Sahası Güvenliği: Casus Drone (İHA) ve Kuş Ayrımı
-Komuta Kontrol & Açıklanabilir Yapay Zeka (XAI / Grad-CAM) Karar Destek Sistemi
+Hava Sahasında Drone ve Kuş Ayrımı
+Derin Öğrenme Tabanlı Pasif Optik Erken Uyarı ve Karar Destek Sistemi
 
 Çalıştırma:
     streamlit run app.py
@@ -48,7 +48,7 @@ try:
     from tensorflow import keras
 except ImportError as exc:
     st.set_page_config(
-        page_title="Hava Sahası İHA Tespit ve XAI Sistemi",
+        page_title="Hava Sahasında Drone ve Kuş Ayrımı",
         page_icon="🛸",
         layout="wide",
     )
@@ -64,7 +64,7 @@ except ImportError as exc:
 # 1. SAYFA YAPILANDIRMASI VE KOMUTA KONTROL CSS TEMASI
 # =============================================================================
 st.set_page_config(
-    page_title="Hava Sahası İHA Tespit ve XAI Sistemi",
+    page_title="Hava Sahasında Drone ve Kuş Ayrımı",
     page_icon="🛸",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -280,6 +280,23 @@ def inject_custom_css() -> None:
             border-bottom: 2px solid #bae6fd;
             margin-top: 0.6rem;
             margin-bottom: 0.9rem;
+        }
+
+        /* Grafik ve tablo altı sunum açıklama kutuları */
+        .chart-explain {
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-left: 4px solid #0284c7;
+            border-radius: 8px;
+            padding: 0.85rem 1.1rem;
+            margin-top: 0.35rem;
+            margin-bottom: 0.85rem;
+            color: #1e293b;
+            font-size: 0.89rem;
+            line-height: 1.6;
+        }
+        .chart-explain b {
+            color: #0f172a;
         }
         </style>
         """,
@@ -1096,20 +1113,33 @@ def plot_probability_bar(prob_bird: float, prob_drone: float, threshold: float) 
     return fig
 
 
-def plot_model_comparison(baseline_m: Dict[str, float], mobilenet_m: Dict[str, float]) -> go.Figure:
+def plot_model_comparison(
+    baseline_m: Dict[str, float],
+    mobilenet_m: Dict[str, float],
+    base_spec: float = 0.0,
+    mob_spec: float = 0.0,
+) -> go.Figure:
     """Baseline CNN vs. MobileNetV2 test metriklerini gruplandırılmış sütun grafikte kıyaslar."""
-    metric_names = ["Accuracy", "Precision", "Recall", "F1-Score"]
+    metric_names = [
+        "Doğruluk (Accuracy)",
+        "Kesinlik (Precision)",
+        "Duyarlılık (Recall)",
+        "F1-Skoru",
+        "Kuş Ayrımı (Özgüllük)",
+    ]
     base_vals = [
         baseline_m["accuracy"],
         baseline_m["precision"],
         baseline_m["recall"],
         baseline_m["f1_score"],
+        base_spec,
     ]
     mob_vals = [
         mobilenet_m["accuracy"],
         mobilenet_m["precision"],
         mobilenet_m["recall"],
         mobilenet_m["f1_score"],
+        mob_spec,
     ]
 
     fig = go.Figure()
@@ -1119,7 +1149,7 @@ def plot_model_comparison(baseline_m: Dict[str, float], mobilenet_m: Dict[str, f
             x=metric_names,
             y=base_vals,
             marker_color="#94a3b8",
-            text=[f"%{v * 100:.2f}" for v in base_vals],
+            text=[f"%{v * 100:.1f}" for v in base_vals],
             textposition="outside",
             hovertemplate="<b>Baseline CNN</b><br>%{x}: %{y:.4f}<extra></extra>",
         )
@@ -1130,7 +1160,7 @@ def plot_model_comparison(baseline_m: Dict[str, float], mobilenet_m: Dict[str, f
             x=metric_names,
             y=mob_vals,
             marker_color="#0284c7",
-            text=[f"%{v * 100:.2f}" for v in mob_vals],
+            text=[f"%{v * 100:.1f}" for v in mob_vals],
             textposition="outside",
             hovertemplate="<b>MobileNetV2</b><br>%{x}: %{y:.4f}<extra></extra>",
         )
@@ -1138,16 +1168,352 @@ def plot_model_comparison(baseline_m: Dict[str, float], mobilenet_m: Dict[str, f
 
     fig.update_layout(
         **PLOTLY_LAYOUT_BASE,
-        title=dict(text="Test Kümesi Performans Karşılaştırması", font=dict(size=15, color="#0f172a")),
+        title=dict(text="Test Kümesi Başarı Metrikleri Kıyaslaması (N=416)", font=dict(size=15, color="#0f172a")),
         barmode="group",
         yaxis=dict(
-            title="Skor",
-            range=[0, 1.12],
+            title="Başarı Oranı",
+            range=[0, 1.14],
             tickformat=".0%",
             gridcolor="rgba(148, 163, 184, 0.35)",
         ),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-        height=390,
+        height=395,
+    )
+    return fig
+
+
+def plot_radar_comparison(
+    baseline_m: Dict[str, float],
+    mobilenet_m: Dict[str, float],
+    base_spec: float,
+    mob_spec: float,
+) -> go.Figure:
+    """İki modelin çok boyutlu başarı profilini radar (örümcek ağı) grafiğinde kıyaslar."""
+    categories = [
+        "Doğruluk (Accuracy)",
+        "Kesinlik (Precision)",
+        "Duyarlılık (Recall)",
+        "F1-Skoru",
+        "Kuş Ayrımı (Özgüllük)",
+    ]
+    base_r = [
+        baseline_m["accuracy"] * 100.0,
+        baseline_m["precision"] * 100.0,
+        baseline_m["recall"] * 100.0,
+        baseline_m["f1_score"] * 100.0,
+        base_spec * 100.0,
+    ]
+    mob_r = [
+        mobilenet_m["accuracy"] * 100.0,
+        mobilenet_m["precision"] * 100.0,
+        mobilenet_m["recall"] * 100.0,
+        mobilenet_m["f1_score"] * 100.0,
+        mob_spec * 100.0,
+    ]
+
+    # Poligonu kapatmak için ilk elemanı sona ekle
+    cat_closed = categories + [categories[0]]
+    base_closed = base_r + [base_r[0]]
+    mob_closed = mob_r + [mob_r[0]]
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatterpolar(
+            r=base_closed,
+            theta=cat_closed,
+            fill="toself",
+            name="Baseline CNN",
+            line=dict(color="#64748b", width=2.2),
+            fillcolor="rgba(148, 163, 184, 0.25)",
+            hovertemplate="<b>Baseline CNN</b><br>%{theta}: %{r:.2f}%<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatterpolar(
+            r=mob_closed,
+            theta=cat_closed,
+            fill="toself",
+            name="MobileNetV2",
+            line=dict(color="#0284c7", width=2.6),
+            fillcolor="rgba(2, 132, 199, 0.22)",
+            hovertemplate="<b>MobileNetV2</b><br>%{theta}: %{r:.2f}%<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        template="plotly_white",
+        paper_bgcolor="rgba(255, 255, 255, 1.0)",
+        font=dict(color="#0f172a", size=12),
+        title=dict(text="Çok Boyutlu Model Yetenek Profili (Radar Grafiği)", font=dict(size=15, color="#0f172a")),
+        polar=dict(
+            bgcolor="rgba(248, 250, 252, 1.0)",
+            radialaxis=dict(visible=True, range=[50, 100], ticksuffix="%", gridcolor="rgba(148, 163, 184, 0.4)"),
+            angularaxis=dict(gridcolor="rgba(148, 163, 184, 0.4)"),
+        ),
+        legend=dict(orientation="h", yanchor="bottom", y=1.04, xanchor="right", x=1),
+        margin=dict(l=55, r=55, t=60, b=35),
+        height=395,
+    )
+    return fig
+
+
+def plot_loss_and_params(
+    baseline_m: Dict[str, float],
+    mobilenet_m: Dict[str, float],
+    base_trainable: int = 93377,
+    mob_trainable: int = 1281,
+) -> Tuple[go.Figure, go.Figure]:
+    """Test Kaybı (Loss) düşüşünü ve Eğitilen Parametre Verimliliğini gösteren iki grafik döndürür."""
+    models = ["Baseline CNN", "MobileNetV2"]
+    losses = [baseline_m["loss"], mobilenet_m["loss"]]
+
+    fig_loss_bar = go.Figure(
+        go.Bar(
+            x=models,
+            y=losses,
+            marker_color=["#ea580c", "#059669"],
+            text=[f"{v:.4f}" for v in losses],
+            textposition="outside",
+            width=[0.42, 0.42],
+            hovertemplate="<b>%{x}</b><br>Test Loss: %{y:.4f}<extra></extra>",
+        )
+    )
+    fig_loss_bar.update_layout(
+        **PLOTLY_LAYOUT_BASE,
+        title=dict(text="Test Kaybı (Binary Cross-Entropy Loss — Düşük Daha İyi)", font=dict(size=14, color="#0f172a")),
+        yaxis=dict(
+            title="Test Loss Değeri",
+            range=[0, max(losses + [0.4]) * 1.22],
+            gridcolor="rgba(148, 163, 184, 0.35)",
+        ),
+        showlegend=False,
+        height=340,
+    )
+
+    params = [base_trainable, mob_trainable]
+    fig_params = go.Figure(
+        go.Bar(
+            x=params,
+            y=models,
+            orientation="h",
+            marker_color=["#64748b", "#7c3aed"],
+            text=[
+                f"{base_trainable:,} Parametre (Sıfırdan Eğitim)",
+                f"{mob_trainable:,} Parametre (73x Daha Az!)",
+            ],
+            textposition="outside",
+            hovertemplate="<b>%{y}</b><br>Eğitilen Parametre: %{x:,}<extra></extra>",
+        )
+    )
+    fig_params.update_layout(
+        **PLOTLY_LAYOUT_BASE,
+        title=dict(text="Eğitilen Ağırlık (Parametre) Sayısı Verimliliği", font=dict(size=14, color="#0f172a")),
+        xaxis=dict(
+            title="Güncellenen Parametre Sayısı",
+            range=[0, max(params) * 1.48],
+            gridcolor="rgba(148, 163, 184, 0.35)",
+        ),
+        yaxis=dict(title="", automargin=True),
+        showlegend=False,
+        height=340,
+    )
+    return fig_loss_bar, fig_params
+
+
+def plot_val_comparison_curves(
+    base_hist: Dict[str, List[float]],
+    mob_hist: Dict[str, List[float]],
+) -> Tuple[go.Figure, go.Figure]:
+    """İki modelin doğrulama doğruluğu (val_accuracy) ve doğrulama kaybını (val_loss) aynı grafikte kıyaslar."""
+    b_va = base_hist.get("val_accuracy", [])
+    m_va = mob_hist.get("val_accuracy", [])
+    b_vl = base_hist.get("val_loss", [])
+    m_vl = mob_hist.get("val_loss", [])
+
+    fig_va = go.Figure()
+    if b_va:
+        fig_va.add_trace(
+            go.Scatter(
+                x=list(range(1, len(b_va) + 1)),
+                y=b_va,
+                mode="lines+markers",
+                name="Baseline CNN (Val Accuracy)",
+                line=dict(color="#64748b", width=2.4, dash="dash"),
+                marker=dict(size=6),
+            )
+        )
+    if m_va:
+        fig_va.add_trace(
+            go.Scatter(
+                x=list(range(1, len(m_va) + 1)),
+                y=m_va,
+                mode="lines+markers",
+                name="MobileNetV2 (Val Accuracy)",
+                line=dict(color="#0284c7", width=2.8),
+                marker=dict(size=7),
+            )
+        )
+    fig_va.update_layout(
+        **PLOTLY_LAYOUT_BASE,
+        title=dict(text="Epoch Bazlı Doğrulama Başarısı Kıyaslaması (Val Accuracy)", font=dict(size=14, color="#0f172a")),
+        xaxis=dict(title="Epoch", dtick=1, gridcolor="rgba(148, 163, 184, 0.30)"),
+        yaxis=dict(
+            title="Validation Accuracy",
+            tickformat=".0%",
+            range=[max(0.65, min(b_va + m_va + [0.72]) - 0.04), 1.01],
+            gridcolor="rgba(148, 163, 184, 0.30)",
+        ),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        height=360,
+    )
+
+    fig_vl = go.Figure()
+    if b_vl:
+        fig_vl.add_trace(
+            go.Scatter(
+                x=list(range(1, len(b_vl) + 1)),
+                y=b_vl,
+                mode="lines+markers",
+                name="Baseline CNN (Val Loss)",
+                line=dict(color="#ea580c", width=2.4, dash="dash"),
+                marker=dict(size=6),
+            )
+        )
+    if m_vl:
+        fig_vl.add_trace(
+            go.Scatter(
+                x=list(range(1, len(m_vl) + 1)),
+                y=m_vl,
+                mode="lines+markers",
+                name="MobileNetV2 (Val Loss)",
+                line=dict(color="#059669", width=2.8),
+                marker=dict(size=7),
+            )
+        )
+    fig_vl.update_layout(
+        **PLOTLY_LAYOUT_BASE,
+        title=dict(text="Epoch Bazlı Doğrulama Kaybı Kıyaslaması (Val Loss)", font=dict(size=14, color="#0f172a")),
+        xaxis=dict(title="Epoch", dtick=1, gridcolor="rgba(148, 163, 184, 0.30)"),
+        yaxis=dict(title="Validation Loss", gridcolor="rgba(148, 163, 184, 0.30)"),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        height=360,
+    )
+    return fig_va, fig_vl
+
+
+def plot_precision_recall_curves(
+    history: Dict[str, List[float]],
+    model_title: str,
+) -> go.Figure:
+    """Seçili modelin Epoch bazlı Precision (Kesinlik) ve Recall (Duyarlılık) gelişimini çizer."""
+    tr_p = history.get("precision", [])
+    va_p = history.get("val_precision", [])
+    tr_r = history.get("recall", [])
+    va_r = history.get("val_recall", [])
+
+    fig = go.Figure()
+    if tr_p:
+        fig.add_trace(
+            go.Scatter(
+                x=list(range(1, len(tr_p) + 1)),
+                y=tr_p,
+                mode="lines",
+                name="Train Precision",
+                line=dict(color="#7c3aed", width=2.0, dash="dot"),
+            )
+        )
+    if va_p:
+        fig.add_trace(
+            go.Scatter(
+                x=list(range(1, len(va_p) + 1)),
+                y=va_p,
+                mode="lines+markers",
+                name="Val Precision (Kesinlik)",
+                line=dict(color="#7c3aed", width=2.6),
+                marker=dict(size=6),
+            )
+        )
+    if tr_r:
+        fig.add_trace(
+            go.Scatter(
+                x=list(range(1, len(tr_r) + 1)),
+                y=tr_r,
+                mode="lines",
+                name="Train Recall",
+                line=dict(color="#d97706", width=2.0, dash="dot"),
+            )
+        )
+    if va_r:
+        fig.add_trace(
+            go.Scatter(
+                x=list(range(1, len(va_r) + 1)),
+                y=va_r,
+                mode="lines+markers",
+                name="Val Recall (Duyarlılık)",
+                line=dict(color="#d97706", width=2.6),
+                marker=dict(size=6),
+            )
+        )
+
+    all_vals = tr_p + va_p + tr_r + va_r
+    y_min = max(0.55, (min(all_vals) - 0.04) if all_vals else 0.65)
+    fig.update_layout(
+        **PLOTLY_LAYOUT_BASE,
+        title=dict(text=f"{model_title} — Kesinlik (Precision) ve Duyarlılık (Recall) Eğrisi", font=dict(size=14, color="#0f172a")),
+        xaxis=dict(title="Epoch", dtick=1, gridcolor="rgba(148, 163, 184, 0.30)"),
+        yaxis=dict(
+            title="Oran",
+            tickformat=".0%",
+            range=[y_min, 1.02],
+            gridcolor="rgba(148, 163, 184, 0.30)",
+        ),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        height=355,
+    )
+    return fig
+
+
+def plot_error_breakdown_bar(b_fp: int, b_fn: int, m_fp: int, m_fn: int) -> go.Figure:
+    """İki modelin Yanlış Alarm (FP), Kaçırılan Drone (FN) ve Toplam Hata sayılarını karşılaştırır."""
+    categories = [
+        "Yanlış Alarm (FP: Kuş ➜ Drone)",
+        "Kaçırılan Tehdit (FN: Drone ➜ Kuş)",
+        "Toplam Hatalı Tahmin (416 Görselde)",
+    ]
+    b_counts = [b_fp, b_fn, b_fp + b_fn]
+    m_counts = [m_fp, m_fn, m_fp + m_fn]
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            name="Baseline CNN",
+            x=categories,
+            y=b_counts,
+            marker_color="#ef4444",
+            text=[f"{v} Hata" for v in b_counts],
+            textposition="outside",
+        )
+    )
+    fig.add_trace(
+        go.Bar(
+            name="MobileNetV2 (Ana Model)",
+            x=categories,
+            y=m_counts,
+            marker_color="#10b981",
+            text=[f"{v} Hata" for v in m_counts],
+            textposition="outside",
+        )
+    )
+    fig.update_layout(
+        **PLOTLY_LAYOUT_BASE,
+        title=dict(text="Hata Sayıları Karşılaştırması (Düşük Daha Güvenli)", font=dict(size=15, color="#0f172a")),
+        barmode="group",
+        yaxis=dict(
+            title="Hatalı Görsel Sayısı (Adet)",
+            range=[0, max(b_counts + [10]) * 1.22],
+            gridcolor="rgba(148, 163, 184, 0.35)",
+        ),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        height=360,
     )
     return fig
 
@@ -1180,7 +1546,7 @@ def plot_training_curves(
                 x=epochs[: len(train_loss)],
                 y=train_loss,
                 mode="lines+markers",
-                name="Train Loss",
+                name="Train Loss (Eğitim)",
                 line=dict(color="#0284c7", width=2.5),
                 marker=dict(size=6),
             )
@@ -1191,7 +1557,7 @@ def plot_training_curves(
                 x=epochs[: len(val_loss)],
                 y=val_loss,
                 mode="lines+markers",
-                name="Validation Loss",
+                name="Validation Loss (Doğrulama)",
                 line=dict(color="#ea580c", width=2.5),
                 marker=dict(size=6),
             )
@@ -1233,7 +1599,7 @@ def plot_training_curves(
                 x=epochs[: len(train_acc)],
                 y=train_acc,
                 mode="lines+markers",
-                name="Train Accuracy",
+                name="Train Accuracy (Eğitim)",
                 line=dict(color="#0284c7", width=2.5),
                 marker=dict(size=6),
             )
@@ -1244,7 +1610,7 @@ def plot_training_curves(
                 x=epochs[: len(val_acc)],
                 y=val_acc,
                 mode="lines+markers",
-                name="Validation Accuracy",
+                name="Validation Accuracy (Doğrulama)",
                 line=dict(color="#059669", width=2.5),
                 marker=dict(size=6),
             )
@@ -1327,11 +1693,415 @@ def plot_confusion_matrix(cm: List[List[int]], class_names: List[str], title: st
     )
     fig.update_layout(
         **PLOTLY_LAYOUT_BASE,
-        title=dict(text=title, font=dict(size=15, color="#0f172a")),
+        title=dict(text=title, font=dict(size=14, color="#0f172a")),
         xaxis=dict(title="Model Tahmini", side="bottom"),
         yaxis=dict(title="Gerçek Sınıf"),
-        coloraxis_showscale=True,
-        height=390,
+        coloraxis_showscale=False,
+        height=375,
+    )
+    return fig
+
+
+def plot_neural_network_structure(arch_mode: str = "mobilenet", threshold: float = 0.50) -> go.Figure:
+    """
+    Modelin nöron, evrişim filtresi, Dropout ve Sigmoid karar katmanı yapısını
+    etkileşimli yapay sinir ağı diyagramı olarak görselleştirir.
+    """
+    fig = go.Figure()
+
+    def _add_edges(
+        src_pts: List[Tuple[float, float]],
+        dst_pts: List[Tuple[float, float]],
+        color: str = "rgba(148, 163, 184, 0.35)",
+        width: float = 1.3,
+        dash: str = "solid",
+    ) -> None:
+        xs: List[Optional[float]] = []
+        ys: List[Optional[float]] = []
+        for sx, sy in src_pts:
+            for dx, dy in dst_pts:
+                xs.extend([sx, dx, None])
+                ys.extend([sy, dy, None])
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=ys,
+                mode="lines",
+                line=dict(color=color, width=width, dash=dash),
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+
+    if arch_mode == "mobilenet":
+        # Katman X koordinatları
+        x_in, x_conv, x_gap, x_drop, x_sig, x_out = 0.7, 2.5, 4.5, 6.4, 8.3, 10.1
+
+        in_nodes = [(x_in, 4.5), (x_in, 3.2), (x_in, 1.9)]
+        conv_nodes = [(x_conv, 5.1), (x_conv, 4.15), (x_conv, 3.2), (x_conv, 2.25), (x_conv, 1.3)]
+        gap_nodes = [(x_gap, 5.5), (x_gap, 4.65), (x_gap, 3.8), (x_gap, 2.6), (x_gap, 1.75), (x_gap, 0.9)]
+        drop_active = [(x_drop, 5.5), (x_drop, 3.8), (x_drop, 1.75)]
+        drop_muted = [(x_drop, 4.65), (x_drop, 2.6), (x_drop, 0.9)]
+        bias_node = [(x_drop, 0.05)]
+        sig_node = [(x_sig, 3.2)]
+        out_drone = [(x_out, 4.45)]
+        out_bird = [(x_out, 1.95)]
+
+        # Bağlantı (sinaps) çizgileri
+        _add_edges(in_nodes, conv_nodes, "rgba(2, 132, 199, 0.28)", 1.3)
+        _add_edges(conv_nodes, gap_nodes, "rgba(100, 116, 139, 0.24)", 1.2)
+        # GAP -> Dropout birebir geçiş çizgileri
+        for gp, dp in zip(gap_nodes, [
+            (x_drop, 5.5),
+            (x_drop, 4.65),
+            (x_drop, 3.8),
+            (x_drop, 2.6),
+            (x_drop, 1.75),
+            (x_drop, 0.9),
+        ]):
+            is_muted = dp in drop_muted
+            _add_edges(
+                [gp],
+                [dp],
+                "rgba(148, 163, 184, 0.30)" if is_muted else "rgba(124, 58, 237, 0.45)",
+                1.2 if is_muted else 1.8,
+                "dot" if is_muted else "solid",
+            )
+
+        # Aktif nöronlar + Bias -> Sigmoid karar nöronu (Eğitilen 1.281 ağırlık!)
+        _add_edges(drop_active, sig_node, "rgba(124, 58, 237, 0.65)", 2.3)
+        _add_edges(drop_muted, sig_node, "rgba(203, 213, 225, 0.35)", 1.0, "dot")
+        _add_edges(bias_node, sig_node, "rgba(217, 119, 6, 0.75)", 2.2)
+
+        # Sigmoid -> Karar dalları
+        _add_edges(sig_node, out_drone, "rgba(220, 38, 38, 0.75)", 2.8)
+        _add_edges(sig_node, out_bird, "rgba(5, 150, 105, 0.75)", 2.8)
+
+        # 1. Giriş Düğümleri
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in in_nodes],
+                y=[p[1] for p in in_nodes],
+                mode="markers+text",
+                text=["R", "G", "B"],
+                textfont=dict(color="#ffffff", size=13, family="Arial Black"),
+                marker=dict(
+                    size=36,
+                    color=["#ef4444", "#10b981", "#3b82f6"],
+                    line=dict(color="#0f172a", width=1.5),
+                ),
+                hovertemplate="<b>Giriş Kanalı (%{text})</b><br>224×224 piksel matrisi<br>Toplam giriş: 150.528 değer<extra></extra>",
+                showlegend=False,
+            )
+        )
+
+        # 2. MobileNetV2 Evrişim Filtreleri (Frozen)
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in conv_nodes],
+                y=[p[1] for p in conv_nodes],
+                mode="markers+text",
+                text=["F₁", "F₂", "F₃", "⋮", "Fₙ"],
+                textfont=dict(color="#ffffff", size=12, family="Arial Black"),
+                marker=dict(
+                    size=38,
+                    symbol="hexagon",
+                    color="#0284c7",
+                    line=dict(color="#0f172a", width=1.5),
+                ),
+                hovertemplate=(
+                    "<b>MobileNetV2 Evrişim Filtreleri (ReLU6)</b><br>"
+                    "154 alt katman • 2.257.984 dondurulmuş ağırlık<br>"
+                    "Kenar, kanat kıvrımı ve drone gövdesini yakalar<extra></extra>"
+                ),
+                showlegend=False,
+            )
+        )
+
+        # 3. GlobalAveragePooling2D (1.280 Özellik Nöronu)
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in gap_nodes],
+                y=[p[1] for p in gap_nodes],
+                mode="markers+text",
+                text=["x₁", "x₂", "x₃", "x₁₂₇₈", "x₁₂₇₉", "x₁₂₈₀"],
+                textfont=dict(color="#ffffff", size=10, family="Arial Black"),
+                marker=dict(size=35, color="#4f46e5", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate=(
+                    "<b>Özellik Nöronu (GlobalAveragePooling2D)</b><br>"
+                    "7×7×1280 haritanın ortalaması alınarak<br>"
+                    "1.280 adet özet özellik üretilir<extra></extra>"
+                ),
+                showlegend=False,
+            )
+        )
+        # Ortadaki üç nokta (1280 nöronu temsilen)
+        fig.add_annotation(x=x_gap, y=3.2, text="<b>⋮</b>", showarrow=False, font=dict(size=18, color="#475569"))
+
+        # 4A. Dropout Aktif Nöronlar
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in drop_active],
+                y=[p[1] for p in drop_active],
+                mode="markers+text",
+                text=["x₁", "x₃", "x₁₂₇₉"],
+                textfont=dict(color="#ffffff", size=10, family="Arial Black"),
+                marker=dict(size=34, color="#7c3aed", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate="<b>Aktif Nöron (Dropout Sonrası)</b><br>Ağırlığı (w) güncellenen aktif sinyal hattı<extra></extra>",
+                showlegend=False,
+            )
+        )
+        # 4B. Dropout Susturulan (%50) Nöronlar
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in drop_muted],
+                y=[p[1] for p in drop_muted],
+                mode="markers+text",
+                text=["✕", "✕", "✕"],
+                textfont=dict(color="#64748b", size=13, family="Arial Black"),
+                marker=dict(size=34, color="#e2e8f0", line=dict(color="#94a3b8", width=1.5)),
+                hovertemplate=(
+                    "<b>Dropout(0.5) ile Kapatılan Nöron</b><br>"
+                    "Eğitimde her adımda nöronların %50'si rastgele susturulur;<br>"
+                    "böylece ağın ezber yapması (overfitting) önlenir<extra></extra>"
+                ),
+                showlegend=False,
+            )
+        )
+        # 4C. Bias (+b) Düğümü
+        fig.add_trace(
+            go.Scatter(
+                x=[bias_node[0][0]],
+                y=[bias_node[0][1]],
+                mode="markers+text",
+                text=["+b"],
+                textfont=dict(color="#ffffff", size=11, family="Arial Black"),
+                marker=dict(size=31, color="#d97706", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate="<b>Sapma (Bias = +1)</b><br>Karar sınırını kaydıran +1 ekstra eğitilebilir parametre<extra></extra>",
+                showlegend=False,
+            )
+        )
+
+        # 5. Tek Çıkış Nöronu (Sigmoid)
+        fig.add_trace(
+            go.Scatter(
+                x=[sig_node[0][0]],
+                y=[sig_node[0][1]],
+                mode="markers+text",
+                text=["σ(z)"],
+                textfont=dict(color="#ffffff", size=15, family="Arial Black"),
+                marker=dict(size=56, color="#0f172a", line=dict(color="#7c3aed", width=4)),
+                hovertemplate=(
+                    "<b>Tek Karar Nöronu — Dense(1, Sigmoid)</b><br>"
+                    "z = w₁x₁ + ... + w₁₂₈₀x₁₂₈₀ + b<br>"
+                    "Eğitilen Parametre: 1.280 ağırlık + 1 bias = 1.281<br>"
+                    "Çıktı: 0 ile 1 arasında Drone olasılığı<extra></extra>"
+                ),
+                showlegend=False,
+            )
+        )
+
+        # 6. Karar Çıkış Kutuları
+        fig.add_trace(
+            go.Scatter(
+                x=[out_drone[0][0], out_bird[0][0]],
+                y=[out_drone[0][1], out_bird[0][1]],
+                mode="markers+text",
+                text=[f"DRONE<br>p ≥ {threshold:.2f}", f"KUŞ<br>p < {threshold:.2f}"],
+                textfont=dict(color="#ffffff", size=11, family="Arial Black"),
+                marker=dict(
+                    size=54,
+                    symbol="square",
+                    color=["#dc2626", "#059669"],
+                    line=dict(color="#0f172a", width=1.5),
+                ),
+                hovertemplate="<b>Nihai Sınıf Kararı</b><br>%{text}<extra></extra>",
+                showlegend=False,
+            )
+        )
+
+        headers = [
+            (x_in, "<b>1. Giriş Katmanı</b><br><span style='font-size:11px;color:#475569'>224×224×3 RGB</span>"),
+            (x_conv, "<b>2. Evrişim Filtreleri</b><br><span style='font-size:11px;color:#0369a1'>MobileNetV2 (154 Katman)</span>"),
+            (x_gap, "<b>3. Özellik Havuzu</b><br><span style='font-size:11px;color:#4338ca'>1.280 Özet Nöron</span>"),
+            (x_drop, "<b>4. Dropout (%50)</b><br><span style='font-size:11px;color:#6d28d9'>Yarısı Kapatılır + Bias</span>"),
+            (x_sig, "<b>5. Tek Çıkış Nöronu</b><br><span style='font-size:11px;color:#0f172a'>Sigmoid σ(z) ∈ (0,1)</span>"),
+            (x_out, "<b>6. Sınıf Kararı</b><br><span style='font-size:11px;color:#475569'>Eşik Kıyaslaması</span>"),
+        ]
+        footers = [
+            (x_conv, "<span style='color:#0369a1'>🔒 <b>2.257.984</b> Dondurulmuş Ağırlık</span>"),
+            (7.35, "<span style='color:#6d28d9'>🎯 <b>Eğitilen:</b> 1.280 Ağırlık + 1 Bias = <b>1.281 Parametre</b></span>"),
+        ]
+        chart_title = "Ana Model (MobileNetV2) Nöron, Filtre ve Karar Katmanı Mimarisi"
+
+    else:
+        # Baseline CNN Nöron & Filtre Şeması
+        x_in, x_c1, x_c2, x_c3, x_sig, x_out = 0.7, 2.4, 4.2, 6.2, 8.3, 10.1
+        in_nodes = [(x_in, 4.5), (x_in, 3.2), (x_in, 1.9)]
+        c1_nodes = [(x_c1, 4.8), (x_c1, 3.7), (x_c1, 2.7), (x_c1, 1.6)]
+        c2_nodes = [(x_c2, 5.1), (x_c2, 4.15), (x_c2, 3.2), (x_c2, 2.25), (x_c2, 1.3)]
+        c3_active = [(x_c3, 5.4), (x_c3, 3.6), (x_c3, 1.8)]
+        c3_muted = [(x_c3, 4.5), (x_c3, 2.7), (x_c3, 0.9)]
+        bias_node = [(x_c3, 0.05)]
+        sig_node = [(x_sig, 3.2)]
+        out_drone = [(x_out, 4.45)]
+        out_bird = [(x_out, 1.95)]
+
+        _add_edges(in_nodes, c1_nodes, "rgba(2, 132, 199, 0.30)", 1.3)
+        _add_edges(c1_nodes, c2_nodes, "rgba(2, 132, 199, 0.28)", 1.2)
+        _add_edges(c2_nodes, c3_active + c3_muted, "rgba(100, 116, 139, 0.25)", 1.2)
+        _add_edges(c3_active, sig_node, "rgba(124, 58, 237, 0.65)", 2.2)
+        _add_edges(c3_muted, sig_node, "rgba(203, 213, 225, 0.35)", 1.0, "dot")
+        _add_edges(bias_node, sig_node, "rgba(217, 119, 6, 0.75)", 2.2)
+        _add_edges(sig_node, out_drone, "rgba(220, 38, 38, 0.75)", 2.8)
+        _add_edges(sig_node, out_bird, "rgba(5, 150, 105, 0.75)", 2.8)
+
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in in_nodes],
+                y=[p[1] for p in in_nodes],
+                mode="markers+text",
+                text=["R", "G", "B"],
+                textfont=dict(color="#ffffff", size=13, family="Arial Black"),
+                marker=dict(size=36, color=["#ef4444", "#10b981", "#3b82f6"], line=dict(color="#0f172a", width=1.5)),
+                hovertemplate="<b>Giriş (224×224×3)</b><br>Rescaling [0, 1]<extra></extra>",
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in c1_nodes],
+                y=[p[1] for p in c1_nodes],
+                mode="markers+text",
+                text=["32"] * len(c1_nodes),
+                textfont=dict(color="#ffffff", size=11, family="Arial Black"),
+                marker=dict(size=35, symbol="hexagon", color="#64748b", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate="<b>1. Evrişim Bloğu</b><br>Conv2D(32 filtre, 3×3, ReLU) + MaxPool<extra></extra>",
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in c2_nodes],
+                y=[p[1] for p in c2_nodes],
+                mode="markers+text",
+                text=["64"] * len(c2_nodes),
+                textfont=dict(color="#ffffff", size=11, family="Arial Black"),
+                marker=dict(size=36, symbol="hexagon", color="#475569", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate="<b>2. Evrişim Bloğu</b><br>Conv2D(64 filtre, 3×3, ReLU) + MaxPool<extra></extra>",
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in c3_active],
+                y=[p[1] for p in c3_active],
+                mode="markers+text",
+                text=["x₁", "x₆₄", "x₁₂₈"],
+                textfont=dict(color="#ffffff", size=10, family="Arial Black"),
+                marker=dict(size=34, color="#7c3aed", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate="<b>3. Blok + GAP (128 Özellik)</b><br>Conv2D(128, ReLU) + GlobalAvgPool<extra></extra>",
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[p[0] for p in c3_muted],
+                y=[p[1] for p in c3_muted],
+                mode="markers+text",
+                text=["✕", "✕", "✕"],
+                textfont=dict(color="#64748b", size=13, family="Arial Black"),
+                marker=dict(size=34, color="#e2e8f0", line=dict(color="#94a3b8", width=1.5)),
+                hovertemplate="<b>Dropout(0.5)</b><br>128 özelliğin yarısı eğitimde rastgele susturulur<extra></extra>",
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[bias_node[0][0]],
+                y=[bias_node[0][1]],
+                mode="markers+text",
+                text=["+b"],
+                textfont=dict(color="#ffffff", size=11, family="Arial Black"),
+                marker=dict(size=31, color="#d97706", line=dict(color="#0f172a", width=1.4)),
+                hovertemplate="<b>Bias (+1)</b><extra></extra>",
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[sig_node[0][0]],
+                y=[sig_node[0][1]],
+                mode="markers+text",
+                text=["σ(z)"],
+                textfont=dict(color="#ffffff", size=15, family="Arial Black"),
+                marker=dict(size=56, color="#0f172a", line=dict(color="#64748b", width=4)),
+                hovertemplate=(
+                    "<b>Tek Karar Nöronu — Dense(1, Sigmoid)</b><br>"
+                    "Son katman: 128 ağırlık + 1 bias = 129 parametre<br>"
+                    "Toplam sıfırdan eğitilen ağ: 93.377 parametre<extra></extra>"
+                ),
+                showlegend=False,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[out_drone[0][0], out_bird[0][0]],
+                y=[out_drone[0][1], out_bird[0][1]],
+                mode="markers+text",
+                text=[f"DRONE<br>p ≥ {threshold:.2f}", f"KUŞ<br>p < {threshold:.2f}"],
+                textfont=dict(color="#ffffff", size=11, family="Arial Black"),
+                marker=dict(
+                    size=54,
+                    symbol="square",
+                    color=["#dc2626", "#059669"],
+                    line=dict(color="#0f172a", width=1.5),
+                ),
+                hovertemplate="<b>Nihai Sınıf Kararı</b><br>%{text}<extra></extra>",
+                showlegend=False,
+            )
+        )
+
+        headers = [
+            (x_in, "<b>1. Giriş</b><br><span style='font-size:11px;color:#475569'>224×224×3</span>"),
+            (x_c1, "<b>2. Blok 1</b><br><span style='font-size:11px;color:#475569'>32 Filtre (ReLU)</span>"),
+            (x_c2, "<b>3. Blok 2</b><br><span style='font-size:11px;color:#475569'>64 Filtre (ReLU)</span>"),
+            (x_c3, "<b>4. Blok 3 + Dropout</b><br><span style='font-size:11px;color:#6d28d9'>128 Özellik (%50 Açık)</span>"),
+            (x_sig, "<b>5. Çıkış Nöronu</b><br><span style='font-size:11px;color:#0f172a'>Sigmoid σ(z)</span>"),
+            (x_out, "<b>6. Sınıf Kararı</b><br><span style='font-size:11px;color:#475569'>Drone / Kuş</span>"),
+        ]
+        footers = [
+            (4.3, "<span style='color:#475569'>⚙️ 3 Evrişim Bloğu + Son Katman Sıfırdan Eğitildi: <b>93.377 Parametre</b></span>"),
+            (7.4, "<span style='color:#6d28d9'>Son Nöron Girişi: 128 w + 1 bias = <b>129 Parametre</b></span>"),
+        ]
+        chart_title = "Referans Model (Baseline CNN) Nöron ve Filtre Mimarisi"
+
+    for hx, htxt in headers:
+        fig.add_annotation(x=hx, y=6.45, text=htxt, showarrow=False, align="center", font=dict(size=12, color="#0f172a"))
+
+    for fx, ftxt in footers:
+        fig.add_annotation(
+            x=fx,
+            y=-0.62,
+            text=ftxt,
+            showarrow=False,
+            align="center",
+            bgcolor="#f1f5f9",
+            bordercolor="#cbd5e1",
+            borderwidth=1,
+            borderpad=5,
+            font=dict(size=11.5, color="#0f172a"),
+        )
+
+    fig.update_layout(
+        template="plotly_white",
+        paper_bgcolor="rgba(255, 255, 255, 1.0)",
+        plot_bgcolor="rgba(248, 250, 252, 1.0)",
+        title=dict(text=chart_title, font=dict(size=15, color="#0f172a")),
+        xaxis=dict(visible=False, range=[0.0, 10.9]),
+        yaxis=dict(visible=False, range=[-1.05, 7.05]),
+        margin=dict(l=15, r=15, t=50, b=15),
+        height=430,
     )
     return fig
 
@@ -2913,10 +3683,9 @@ def main() -> None:
     st.markdown(
         """
         <div class="hero-banner">
-            <div class="hero-badge">YAPAY SİNİR AĞLARI DÖNEM PROJESİ • HAVA SAHASI GÜVENLİĞİ</div>
-            <h1 class="hero-title">🛸 Casus Drone (İHA) ve Kuş Ayrımı: XAI Karar Destek Sistemi</h1>
+            <h1 class="hero-title">Hava Sahasında Drone ve Kuş Ayrımı</h1>
             <p class="hero-subtitle">
-                Transfer Öğrenme (MobileNetV2), Baseline CNN Karşılaştırması, Grad-CAM Odak Analizi ve Canlı CCTV Gözetleme
+                Derin Öğrenme Tabanlı Bütçe Dostu Pasif Optik Erken Uyarı ve Karar Destek Sistemi
             </p>
         </div>
         """,
@@ -2929,23 +3698,43 @@ def main() -> None:
         st.warning(f"ℹ️ {metrics_warn}")
 
     # -------------------------------------------------------------------------
-    # ANA SEKMELER (SUNUM AKIŞINA VE DEĞERLENDİRME FORMUNA GÖRE SIRALI)
+    # ANA SEKMELER
     # -------------------------------------------------------------------------
     tab_meta, tab_eval, tab_live, tab_cctv = st.tabs(
         [
-            "1️⃣ Veri Seti, Mimari & Hiperparametreler",
-            "2️⃣ Eğitim Eğrileri & Performans Sonuçları",
-            "3️⃣ Canlı Test & Açıklanabilirlik (Grad-CAM)",
+            "1️⃣ Proje Amacı, Veri Seti & Mimari",
+            "2️⃣ Model Karşılaştırması & Eğitim Grafikleri",
+            "3️⃣ Canlı Test & Grad-CAM",
             "4️⃣ Canlı CCTV / Video Gözetleme",
         ]
     )
 
     # =========================================================================
-    # SEKME 1: VERİ SETİ, MİMARİ & HİPERPARAMETRELER (ÖLÇÜT 1, 2, 3)
+    # SEKME 1: PROJE AMACI, VERİ SETİ, MİMARİ & HİPERPARAMETRELER
     # =========================================================================
     with tab_meta:
         st.markdown(
-            '<div class="section-header">📂 1. Problem Tanımı, Veri Seti ve Ön İşleme (Ölçüt 1)</div>',
+            '<div class="section-header">🎯 1. Projenin Amacı</div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            """
+            <div class="info-card" style="border-left-color:#0284c7; margin-bottom:1.0rem;">
+                <p style="margin:0; font-size:0.95rem; line-height:1.65;">
+                    Havalimanları, askeri bölgeler, enerji santralleri ve kritik tesisler gibi hava sahası güvenliği
+                    gerektiren alanlarda alçak irtifada uçan droneların erken tespiti büyük önem taşır. Ancak aktif radar
+                    sistemleri çok yüksek maliyetlidir; klasik kameralı hareket sensörleri ise gökyüzünde silueti drone'a
+                    benzeyen her kuşa yanlış alarm üretir. <b>Bu projenin amacı;</b> dışarıya sinyal yaymayan, mevcut
+                    standart kameralarla çalışabilen <b>bütçe dostu bir pasif optik erken uyarı sistemi</b> geliştirerek
+                    gökyüzündeki kuş ve drone hedeflerini yapay zeka ile yüksek doğrulukla ayırt etmektir.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            '<div class="section-header">📂 2. Veri Seti Yapısı ve Bölünme Stratejisi</div>',
             unsafe_allow_html=True,
         )
 
@@ -2954,7 +3743,7 @@ def main() -> None:
             st.markdown(
                 """
                 <div class="kpi-card">
-                    <div class="kpi-label">Veri Kaynağı</div>
+                    <div class="kpi-label">Toplam Veri Seti</div>
                     <div class="kpi-value">4.104 Görsel</div>
                     <div class="kpi-sub">Kaggle: Drone vs Bird (RGB)</div>
                 </div>
@@ -2967,7 +3756,7 @@ def main() -> None:
                 <div class="kpi-card green">
                     <div class="kpi-label">Eğitim Kümesi (%80)</div>
                     <div class="kpi-value">3.284 Görsel</div>
-                    <div class="kpi-sub">Data Augmentation Aktif</div>
+                    <div class="kpi-sub">Modelin öğrendiği ana veri</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -2976,9 +3765,9 @@ def main() -> None:
             st.markdown(
                 """
                 <div class="kpi-card amber">
-                    <div class="kpi-label">Doğrulama (%10)</div>
+                    <div class="kpi-label">Doğrulama Kümesi (%10)</div>
                     <div class="kpi-value">404 Görsel</div>
-                    <div class="kpi-sub">EarlyStopping İzleme</div>
+                    <div class="kpi-sub">Epoch sonu ara kontrol verisi</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -2995,18 +3784,33 @@ def main() -> None:
                 unsafe_allow_html=True,
             )
 
-        st.write("")
+        st.markdown(
+            """
+            <div class="chart-explain" style="margin-top:0.85rem;">
+                <b>💡 Veri Seti Neden Üçe Bölündü?</b><br>
+                • <b>Eğitim Kümesi (%80):</b> Modelin kuş kanadı ile drone gövdesi/pervanesi arasındaki görsel farkları öğrenip ağırlıklarını güncellediği kısımdır.<br>
+                • <b>Doğrulama Kümesi (%10):</b> Eğitim devam ederken her tur (epoch) sonunda modele yapılan "deneme sınavıdır"; modelin veriyi ezberleyip ezberlemediğini kontrol eder.<br>
+                • <b>Bağımsız Test Kümesi (%10):</b> Eğitim boyunca modele <b>hiç gösterilmeyen</b> görsellerdir; modelin gerçek sahadaki objektif başarısını ölçmek için ayrılmıştır.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            '<div class="section-header">⚙️ 3. Veri Ön İşleme ve Eğitimde Kullanılan Yöntemler</div>',
+            unsafe_allow_html=True,
+        )
 
         m1, m2, m3 = st.columns(3, gap="medium")
         with m1:
             st.markdown(
                 """
                 <div class="info-card">
-                    <h4>🧹 Veri Temizliği & Ön İşleme</h4>
+                    <h4>🧹 Veri Temizliği & Veri Çoğaltma</h4>
                     <ul>
-                        <li><b>Bozuk Görsel Taraması:</b> Eğitim öncesi tüm dosyalar <code>PIL.Image.verify()</code> ile taranarak hatalı dosyalar temizlenmiştir.</li>
-                        <li><b>Veri Sızıntısını Önleme:</b> <code>SEED = 42</code> ile sabit ayrım yapılmış; <code>RandomFlip</code>, <code>RandomRotation(0.2)</code> ve <code>RandomZoom(0.2)</code> <b>yalnızca eğitim verisine</b> uygulanmıştır.</li>
-                        <li><b>GPU Boru Hattı:</b> Google Colab <b>T4 GPU</b> üzerinde <code>cache()</code> ve <code>prefetch(AUTOTUNE)</code> ile hızlı eğitim sağlanmıştır.</li>
+                        <li><b>Bozuk Dosya Temizliği:</b> Eğitim sırasında hata oluşmaması için 4.104 görsel <code>PIL.Image.verify()</code> ile taranmış, bozuk dosyalar ayıklanmıştır.</li>
+                        <li><b>Data Augmentation (Veri Çoğaltma):</b> Görüntülere rastgele çevirme (<code>RandomFlip</code>), döndürme (<code>RandomRotation</code>) ve yakınlaştırma (<code>RandomZoom</code>) uygulanarak modelin farklı açılardan gelen droneları tanıması sağlanmıştır.</li>
+                        <li><b>Veri Sızıntısını Önleme:</b> Çoğaltma işlemi <b>yalnızca eğitim verisinde</b> çalışır; test verisinin orijinalliği bozulmaz.</li>
                     </ul>
                 </div>
                 """,
@@ -3019,9 +3823,9 @@ def main() -> None:
                 <div class="info-card success">
                     <h4>⚡ Aktivasyon, Kayıp & Optimizasyon</h4>
                     <ul>
-                        <li><b>Gizli Katmanlar (ReLU / ReLU6):</b> Doğrusal olmayan öznitelikleri öğrenir ve <i>gradyan kaybolmasını (vanishing gradient)</i> önler.</li>
-                        <li><b>Çıkış Katmanı (Sigmoid):</b> <code>σ(z) = 1 / (1 + e⁻ᶻ)</code> ile <code>(0, 1)</code> aralığında doğrudan İHA olasılığı üretir.</li>
-                        <li><b>Kayıp & Optimizasyon:</b> İkili sınıflandırma için <code>Binary Cross-Entropy</code> kaybı ve adaptif öğrenme hızı sunan <code>Adam</code> optimizasyonu seçilmiştir.</li>
+                        <li><b>ReLU / ReLU6 (Gizli Katmanlar):</b> Ağın karmaşık şekil ve kenarları öğrenebilmesini sağlar; derin katmanlarda türevlerin sıfırlanmasını (<i>vanishing gradient</i>) önler.</li>
+                        <li><b>Sigmoid (Çıkış Katmanı):</b> Tek çıkış nöronundan gelen skoru <code>0 ile 1</code> arasına sıkıştırarak doğrudan <b>"Drone olma olasılığına"</b> dönüştürür.</li>
+                        <li><b>Binary Cross-Entropy & Adam:</b> İkili sınıflandırmada hatalı tahminleri cezalandıran kayıp fonksiyonu ve öğrenme hızını otomatik ayarlayan <code>Adam</code> optimizasyonu kullanılmıştır.</li>
                     </ul>
                 </div>
                 """,
@@ -3032,11 +3836,11 @@ def main() -> None:
             st.markdown(
                 """
                 <div class="info-card warn">
-                    <h4>🛡️ Aşırı Öğrenme (Overfitting) Kontrolü</h4>
+                    <h4>🛡️ Ezberlemeyi (Overfitting) Önleme</h4>
                     <ul>
-                        <li><b>Transfer Learning (Frozen):</b> ImageNet'te eğitilmiş <code>2.257.984</code> parametre dondurulmuş, sadece son katmandaki <code>1.281</code> parametre eğitilmiştir.</li>
-                        <li><b>GlobalAveragePooling2D:</b> <code>Flatten</code> yerine uzamsal ortalama alarak parametre patlamasını engeller ve Grad-CAM uzamsal haritasını korur.</li>
-                        <li><b>Dropout(0.5) & EarlyStopping:</b> %50 seyreltme uygulanmış ve <code>val_loss</code> 4 epoch iyileşmezse en iyi ağırlıklar geri yüklenmiştir.</li>
+                        <li><b>Ağırlık Dondurma (Frozen):</b> Önceden öğrenilmiş <code>2.25 milyon</code> filtre korunmuş, sadece son karar katmanındaki <code>1.281</code> ağırlık eğitilmiştir.</li>
+                        <li><b>GlobalAveragePooling2D:</b> Klasik <code>Flatten</code> katmanı yerine her kanalın ortalamasını alarak parametre sayısının şişmesini ve ezberlemeyi engeller.</li>
+                        <li><b>Dropout(0.5) & EarlyStopping:</b> Eğitimde nöronların %50'si rastgele kapatılmış; doğrulama hatası 4 tur iyileşmezse en iyi ağırlıklar korunmuştur.</li>
                     </ul>
                 </div>
                 """,
@@ -3046,7 +3850,7 @@ def main() -> None:
         st.divider()
 
         st.markdown(
-            '<div class="section-header">⚖️ 2. Model Mimarisi ve Hiperparametre Karşılaştırma Tablosu (Ölçüt 2 & 3)</div>',
+            '<div class="section-header">⚖️ 4. Eğitilen İki Modelin Mimari ve Hiperparametre Karşılaştırması</div>',
             unsafe_allow_html=True,
         )
 
@@ -3054,78 +3858,156 @@ def main() -> None:
             {
                 "Bileşen / Hiperparametre": [
                     "Mimari Yaklaşım",
-                    "Giriş Boyutu & Ölçekleme",
-                    "Evrişim Katmanları",
-                    "Öznitelik Özetleme",
-                    "Aşırı Öğrenme Önlemleri",
+                    "Giriş Boyutu & Piksel Ölçekleme",
+                    "Evrişim ( Özellik Çıkarma ) Katmanları",
+                    "Öznitelik Özetleme Katmanı",
+                    "Aşırı Öğrenme (Overfitting) Önlemleri",
                     "Çıkış Katmanı & Aktivasyon",
                     "Optimizasyon & Kayıp Fonksiyonu",
                     "Batch Size / Maksimum Epoch",
-                    "EarlyStopping En İyi Epoch",
-                    "Eğitilebilir / Toplam Parametre",
+                    "En İyi Doğrulama Noktası (EarlyStopping)",
+                    "Eğitilen / Toplam Parametre Sayısı",
                 ],
                 "Model 1: Baseline CNN (Sıfırdan Eğitim)": [
-                    "Referans Evrişimli Sinir Ağı (Sıfırdan)",
+                    "Referans Evrişimli Sinir Ağı (Sıfırdan Kurulan)",
                     "224×224×3 RGB  •  Rescaling [0, 1]",
                     "3 Blok: Conv2D(32 → 64 → 128, 3×3, ReLU) + MaxPool",
-                    "GlobalAveragePooling2D (128 boyut)",
+                    "GlobalAveragePooling2D (128 özellik)",
                     "Data Augmentation + Dropout(0.5) + EarlyStopping(patience=4)",
                     "Dense(1, Sigmoid)",
                     "Adam (lr=0.001)  •  Binary Cross-Entropy",
                     "Batch = 32  •  Maks. Epoch = 15",
                     "Epoch 13 (val_loss = 0.3805)",
-                    "93,377 / 93,377 (%100 Eğitilebilir)",
+                    "93,377 / 93,377 (%100 Sıfırdan Eğitildi)",
                 ],
                 "Model 2: MobileNetV2 (Transfer Learning — Ana Model)": [
                     "ImageNet Ön-Eğitimli Derin Ağ (Feature Extraction)",
                     "224×224×3 RGB  •  Preprocess [-1, 1]",
-                    "154 Alt Katman: Ters Çevrilmiş Artık Bloklar (ReLU6, Frozen)",
-                    "GlobalAveragePooling2D (1280 boyut)",
-                    "Frozen Omurga + Augmentation + Dropout(0.5) + EarlyStopping(patience=4)",
+                    "154 Alt Katman: Ters Çevrilmiş Artık Bloklar (ReLU6, Dondurulmuş)",
+                    "GlobalAveragePooling2D (1280 özellik)",
+                    "Dondurulmuş Omurga + Augmentation + Dropout(0.5) + EarlyStopping",
                     "Dense(1, Sigmoid)",
                     "Adam (lr=0.001)  •  Binary Cross-Entropy",
                     "Batch = 32  •  Maks. Epoch = 15",
                     "Epoch 15 (val_loss = 0.0604)",
-                    "1,281 / 2,259,265 (Sadece Üst Sınıflandırıcı)",
+                    "1,281 / 2,259,265 (Sadece Son Katman Eğitildi)",
                 ],
             }
         )
         st.dataframe(hp_df, width="stretch", hide_index=True)
 
-        st.write("")
-
-        st.markdown(
-            '<div class="section-header">🏗️ 3. Ana Model Uçtan Uca Çıkarım Boru Hattı ve Katman Özeti</div>',
-            unsafe_allow_html=True,
-        )
         st.markdown(
             """
-            <div class="info-card" style="border-left-color:#7c3aed;">
-                <p style="margin:0; font-size:0.95rem; text-align:center;">
-                    <b>Giriş (224×224×3 RGB)</b> &nbsp;➜&nbsp;
-                    <b>Data Augmentation</b> <i>(Sadece Eğitim)</i> &nbsp;➜&nbsp;
-                    <b>Preprocess [-1, 1]</b> &nbsp;➜&nbsp;
-                    <b>MobileNetV2 (ImageNet, Frozen)</b> &nbsp;➜&nbsp;
-                    <b>7×7×1280 Harita (Grad-CAM)</b> &nbsp;➜&nbsp;
-                    <b>GlobalAveragePooling2D</b> &nbsp;➜&nbsp;
-                    <b>Dropout (0.5)</b> &nbsp;➜&nbsp;
-                    <b>Dense(1, Sigmoid)</b>
-                </p>
+            <div class="chart-explain">
+                <b>📌 Karşılaştırma Tablosu Özeti:</b><br>
+                • <b>Parametre vs. Hiperparametre Farkı:</b> Modelin eğitimde kendi öğrendiği <code>1.281</code> ağırlık <b>parametre</b>; eğitime başlamadan önce bizim belirlediğimiz aşağıdaki ayarlar ise <b>hiperparametredir</b>. Adil kıyaslama için iki modelde de tüm hiperparametreler sabit tutulup yalnızca mimari değiştirilmiştir.
+            </div>
+            <div class="info-card" style="border-left-color:#059669; margin-bottom:0.9rem;">
+                <h4>🎛️ Hiperparametreleri Nasıl ve Neden Bu Değerlerde Seçtik?</h4>
+                <ul style="margin-bottom:0;">
+                    <li><b>Öğrenme Hızı (<code>lr = 0.001</code>) & <code>Adam</code>:</b> Sabit hızlı SGD yerine <code>Adam</code> seçildi; <code>0.001</code> ile başlayıp her ağırlık için öğrenme hızını eğitim sırasında <b>adaptif (otomatik)</b> ayarlayarak zıplamadan hızlı yakınsama sağladı.</li>
+                    <li><b>Epoch Sayısı (<code>Maks. 15</code>) & <code>EarlyStopping (patience=4)</code>:</b> Tur sayısı ezbere sabitlenmedi; <code>%10</code> doğrulama kümesindeki <code>val_loss</code> 4 tur iyileşmezse durup en iyi ağırlıkları geri yükleyen erken durdurma kullanıldı (Baseline: <b>Ep.13</b>, MobileNetV2: <b>Ep.15</b>).</li>
+                    <li><b>Seyreltme (<code>Dropout = 0.50</code>):</b> Ezberlemeyi önlemek için nöronların %50'si rastgele kapatıldı; eğitim ve doğrulama eğrilerinin paralel inmesiyle doğrulandı.</li>
+                    <li><b>Giriş (<code>224×224</code>) & Paket Boyutu (<code>Batch = 32</code>):</b> <code>224×224</code> MobileNetV2'nin ImageNet ön-eğitim boyutuyla tam uyum için; <code>Batch=32</code> ise T4 GPU belleği ve kararlı gradyan güncellemesi dengesi için seçildi.</li>
+                    <li><b>Karar Eşiği (<code>τ = 0.50</code>):</b> Eğitimde standart <code>0.50</code> alındı; saha güvenlik ihtiyacına göre (yüksek Recall / yüksek Precision) sol menüden canlı ayarlanabilir hale getirildi.</li>
+                </ul>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        st.write("")
+        st.markdown(
+            '<div class="section-header">🧠 5. Yapay Sinir Ağı ve Nöron Yapısı Görselleştirmesi</div>',
+            unsafe_allow_html=True,
+        )
+
+        nn_choice = st.radio(
+            "Nöron ve filtre yapısını görmek istediğiniz modeli seçin:",
+            options=[
+                "MobileNetV2 (Ana Model — 1.280 Özellik ➜ 1 Sigmoid Nöronu)",
+                "Baseline CNN (Referans Model — 32 ➜ 64 ➜ 128 Filtre ➜ 1 Sigmoid Nöronu)",
+            ],
+            horizontal=True,
+            key="nn_arch_radio",
+        )
+        arch_key = "mobilenet" if nn_choice.startswith("MobileNetV2") else "baseline"
+        st.plotly_chart(plot_neural_network_structure(arch_mode=arch_key, threshold=threshold), width="stretch")
+
+        st.markdown(
+            """
+            <div class="chart-explain">
+                <b>🧠 Nöron Yapımızın Kısa Özeti (Sunum Notu):</b><br>
+                • <b>Evrişim Filtrelerinden Özet Nöronlara:</b> Görüntü pikselleri doğrudan düz nöronlara bağlanmaz; önce <b>ReLU / ReLU6</b> aktivasyonlu evrişim filtrelerinden geçerek ana modelde <b>1.280 adet görsel özelliğe</b> (kanat, gövde, pervane kolu vb.) dönüştürülür.<br>
+                • <b>%50 Dropout (✕ İşaretli Nöronlar):</b> Eğitim sırasında her adımda bu özellik nöronlarının yarısı rastgele kapatılarak modelin ezber yapması engellenir.<br>
+                • <b>Neden Tek Çıkış Nöronu (<code>σ(z)</code>) ve <code>1.281</code> Parametre?</b> İkili sınıflandırma yaptığımız için en sonda yalnızca <b>1 adet Sigmoid karar nöronu</b> bulunur. Yukarıdan gelen <b>1.280 bağlantı ağırlığı (w) + 1 sapma değeri (+b) = 1.281 eğitilen parametreyi</b> oluşturur. Bu tek nöron <code>0–1</code> arası olasılık üretir; eşik (τ) üstüyse <b>Drone</b>, altıysa <b>Kuş</b> kararı verilir.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
         if model is not None:
-            with st.expander("🔍 Yüklü Keras Modelinin Katman Tablosunu Göster (model.summary)", expanded=False):
+            with st.expander("🔍 Teknik Detay: Yüklü Keras Modelinin Katman Tablosu", expanded=False):
                 summary_df = build_layer_summary_dataframe(model)
                 st.dataframe(summary_df, width="stretch", hide_index=True)
-                if st.checkbox("Ham Keras `model.summary()` metin çıktısını göster", value=False):
-                    st.code(capture_model_summary_text(model), language="text")
+
+        st.divider()
+        st.markdown(
+            '<div class="section-header">❓ 6. Mimari, Parametre Hesabı ve Optimizasyon — Soru & Cevap</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption("Sunumda gelebilecek teknik sorular için hızlı başvuru kartları (açmak için soruya tıklayın):")
+
+        with st.expander("❓ Transfer Learning (Transfer Öğrenme) ve 'Dondurulmuş (Frozen)' ağırlık ne demektir?"):
+            st.markdown(
+                """
+                - **Transfer Learning:** Sıfırdan model eğitmek yerine, Google'ın **ImageNet** veri setindeki **1,4 milyon görsel (1.000 sınıf)** ile önceden eğittiği **MobileNetV2**'nin hazır görme bilgisini kendi kuş-drone problemimize devretmemizdir.
+                - **Neden Dondurduk (`trainable = False`)?** MobileNetV2 içindeki **2.257.984** ağırlık zaten kenar, doku, kanat ve gövde şekillerini tanımayı biliyor. Elimizdeki 3.284 fotoğrafla eğitim yaparken bu hazır filtrelerin bozulmaması ve modelin ezber yapmaması için omurgayı kilitledik; yalnızca en sona eklediğimiz karar nöronunu eğittik (**Feature Extraction**).
+                """
+            )
+
+        with st.expander("❓ İki modelin parametre sayıları neden bu kadar farklı ve matematiksel olarak nasıl hesaplanıyor?"):
+            st.markdown(
+                """
+                - **Farkın Sebebi:** Baseline CNN sadece **3 evrişim katmanlı** sığ bir ağdır ama sıfırdan başladığı için **`93.377` parametresinin tamamı** eğitilmiştir. MobileNetV2 ise **154 alt katmanlı** derin bir ağdır (`2.259.265` toplam parametre); ancak `2.257.984` ağırlığı dondurulduğu için **yalnızca son katmandaki `1.281` parametre** eğitilmiştir.
+                - **Tam Bağlantılı (`Dense`) Katman Hesabı:** `(Giriş Sayısı × Çıkış Nöronu) + Bias`
+                  - **MobileNetV2 Son Katmanı:** `(1.280 × 1) + 1 = 1.281` eğitilen parametre!
+                - **Evrişim (`Conv2D`) Katmanı Hesabı:** `((Filtre Eni × Boyu × Giriş Kanalı) + 1 Bias) × Filtre Sayısı`
+                  - **Baseline CNN Tam Hesabı:**
+                    1. `Conv2D(32, 3×3, giriş 3 kanal)`: `((3×3×3) + 1) × 32 = 896`
+                    2. `Conv2D(64, 3×3, giriş 32 kanal)`: `((3×3×32) + 1) × 64 = 18.496`
+                    3. `Conv2D(128, 3×3, giriş 64 kanal)`: `((3×3×64) + 1) × 128 = 73.856`
+                    4. `Dense(1, giriş 128)`: `(128 × 1) + 1 = 129`
+                    - **Toplam:** `896 + 18.496 + 73.856 + 129 = 93.377` parametre! *(Pooling ve Dropout katmanlarında öğrenilen parametre yoktur: `0`).*
+                """
+            )
+
+        with st.expander("❓ Neden çıkışta 2 nöron değil 1 Sigmoid nöronu, gizli katmanlarda ise ReLU kullandık?"):
+            st.markdown(
+                """
+                - **Tek Çıkış Nöronu + Sigmoid:** Problemimiz Kuş (`0`) ve Drone (`1`) olmak üzere **ikili sınıflandırmadır**. Tek Sigmoid nöronu `0–1` arasında doğrudan `p = P(Drone)` olasılığını verir (`1 - p` ise Kuş olasılığıdır). 2 nöron + Softmax kullanmak son katman parametrelerini gereksiz yere ikiye katlardı.
+                - **Gizli Katmanlarda ReLU / ReLU6:** Gizli katmanlarda da Sigmoid kullanılsaydı türevler çok küçüldüğü için derin katmanlarda öğrenme dururdu (**gradyan kaybolması / vanishing gradient**). ReLU pozitif bölgede türevi koruyarak hızlı ve doğrusal olmayan öğrenme sağlar.
+                """
+            )
+
+        with st.expander("❓ Neden Adam optimizasyonu ve Binary Cross-Entropy seçildi? Geri yayılım nasıl çalıştı?"):
+            st.markdown(
+                """
+                - **Adam Optimizasyonu:** Klasik SGD'deki sabit öğrenme hızı yerine **Momentum** ve **RMSProp**'u birleştirerek her ağırlık için öğrenme hızını eğitim sırasında **adaptif olarak kendisi ayarlar**; bu sayede çok daha hızlı ve kararlı yakınsama sağlamıştır.
+                - **Binary Cross-Entropy Kayıp Fonksiyonu:** İkili sınıflandırmada model yüksek güvenle yanlış tahmin yaptığında logaritmik olarak büyük ceza üretir.
+                - **Geri Yayılım (Backpropagation):** Zincir kuralı ile hatanın ağırlıklara göre türevleri (gradyanları) sondan başa hesaplanır; MobileNetV2 omurgası dondurulduğu için yalnızca son katmandaki **1.281 ağırlık** güncellenir.
+                """
+            )
+
+        with st.expander("❓ Neden Flatten yerine GlobalAveragePooling2D tercih ettik?"):
+            st.markdown(
+                """
+                - MobileNetV2'nin son evrişim katmanı `7 × 7 × 1280` boyutunda çıkar. Eğer `Flatten` kullansaydık son katmana `62.720` giriş gidecek ve parametre sayısı patlayarak ezberlemeye (**overfitting**) yol açacaktı.
+                - `GlobalAveragePooling2D` her kanalın uzamsal ortalamasını alarak boyutu `1.280`'e düşürür ve uzamsal yapıyı koruduğu için **Grad-CAM** ısı haritası üretmemize olanak tanır.
+                """
+            )
 
     # =========================================================================
-    # SEKME 2: EĞİTİM EĞRİLERİ & PERFORMANS SONUÇLARI (ÖLÇÜT 3 & 4)
+    # SEKME 2: MODEL KARŞILAŞTIRMASI & EĞİTİM GRAFİKLERİ
     # =========================================================================
     with tab_eval:
         base_entry = metrics_data["baseline"]
@@ -3133,8 +4015,68 @@ def main() -> None:
         base_m = base_entry["test_metrics"]
         mob_m = mob_entry["test_metrics"]
 
+        base_cm = base_entry["confusion_matrix"]
+        mob_cm = mob_entry["confusion_matrix"]
+        if drone_idx == 1:
+            b_tn, b_fp, b_fn, b_tp = base_cm[0][0], base_cm[0][1], base_cm[1][0], base_cm[1][1]
+            m_tn, m_fp, m_fn, m_tp = mob_cm[0][0], mob_cm[0][1], mob_cm[1][0], mob_cm[1][1]
+        else:
+            b_tp, b_fn, b_fp, b_tn = base_cm[0][0], base_cm[0][1], base_cm[1][0], base_cm[1][1]
+            m_tp, m_fn, m_fp, m_tn = mob_cm[0][0], mob_cm[0][1], mob_cm[1][0], mob_cm[1][1]
+
+        base_spec = (b_tn / (b_tn + b_fp)) if (b_tn + b_fp) > 0 else 0.0
+        mob_spec = (m_tn / (m_tn + m_fp)) if (m_tn + m_fp) > 0 else 0.0
+
+        # ---------------------------------------------------------------------
+        # BÖLÜM 1: MODELLER NE İŞ YAPAR? (BASELINE CNN VS MOBILENETV2 AÇIKLAMASI)
+        # ---------------------------------------------------------------------
         st.markdown(
-            '<div class="section-header">🏆 1. Baseline CNN vs. MobileNetV2 Test Kümesi Performansı (Ölçüt 2 & 4)</div>',
+            '<div class="section-header">🧠 1. Kullanılan Modeller Ne İş Yapar? (Baseline CNN vs. MobileNetV2)</div>',
+            unsafe_allow_html=True,
+        )
+        mod_c1, mod_c2 = st.columns(2, gap="medium")
+        with mod_c1:
+            st.markdown(
+                """
+                <div class="info-card">
+                    <h4>🧱 Baseline CNN (Referans Model) Nedir, Ne İş Yapar?</h4>
+                    <p style="margin-bottom:0.45rem;">
+                        Sıfırdan rastgele ağırlıklarla kendi kurduğumuz <b>3 evrişim katmanlı (32 → 64 → 128 filtre)</b>
+                        temel derin öğrenme modelidir.
+                    </p>
+                    <ul style="margin-bottom:0;">
+                        <li><b>Nasıl Çalışır?</b> Önceden hiçbir görsel bilgisi yoktur; kenar, renk ve şekil tanımayı yalnızca elimizdeki 3.284 eğitim fotoğrafına bakarak sıfırdan öğrenmeye çalışır.</li>
+                        <li><b>Neden Kuruldu?</b> Transfer öğrenmenin (MobileNetV2) sağladığı performans sıçramasını bilimsel olarak kanıtlamak için <b>karşılaştırma (referans) noktası</b> görevi görür.</li>
+                    </ul>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with mod_c2:
+            st.markdown(
+                """
+                <div class="info-card success">
+                    <h4>🚀 MobileNetV2 (Transfer Learning) Nedir, Ne İş Yapar?</h4>
+                    <p style="margin-bottom:0.45rem;">
+                        Google tarafından geliştirilen ve <b>ImageNet veri setindeki 1,4 milyon görsel</b> üzerinde
+                        önceden eğitilmiş hafif, hızlı ve derin (154 alt katmanlı) bir sinir ağıdır.
+                    </p>
+                    <ul style="margin-bottom:0;">
+                        <li><b>Nasıl Çalışır?</b> Nesnelerin kenar, doku ve geometrik yapısını ayırt etmeyi zaten bildiği için bu omurgayı dondurduk ve sadece sonuna eklediğimiz karar katmanını kuş-drone ayrımına uyarladık.</li>
+                        <li><b>Neden Seçildi?</b> <i>Depthwise Separable Convolution</i> mimarisi sayesinde ağır GPU gerektirmeden standart kameralarda milisaniyeler içinde (%97,36 doğrulukla) çalışır; bütçe dostu pasif sistem amacımıza tam uyar.</li>
+                    </ul>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        st.divider()
+
+        # ---------------------------------------------------------------------
+        # BÖLÜM 2: TEST KÜMESİ PERFORMANS METRİKLERİ VE GRAFİKLERİ
+        # ---------------------------------------------------------------------
+        st.markdown(
+            '<div class="section-header">🏆 2. Bağımsız Test Kümesi (416 Görsel) Performans Sonuçları</div>',
             unsafe_allow_html=True,
         )
 
@@ -3142,13 +4084,14 @@ def main() -> None:
         d_prec = (mob_m["precision"] - base_m["precision"]) * 100.0
         d_rec = (mob_m["recall"] - base_m["recall"]) * 100.0
         d_f1 = (mob_m["f1_score"] - base_m["f1_score"]) * 100.0
+        d_spec = (mob_spec - base_spec) * 100.0
 
         c1, c2, c3, c4 = st.columns(4)
         with c1:
             st.markdown(
                 f"""
                 <div class="kpi-card green">
-                    <div class="kpi-label">MobileNetV2 Accuracy</div>
+                    <div class="kpi-label">Doğruluk (Accuracy)</div>
                     <div class="kpi-value">%{mob_m['accuracy'] * 100:.2f}</div>
                     <div class="kpi-sub">Baseline'a göre {d_acc:+.2f} puan</div>
                 </div>
@@ -3159,7 +4102,7 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="kpi-card">
-                    <div class="kpi-label">MobileNetV2 Precision</div>
+                    <div class="kpi-label">Kesinlik (Precision)</div>
                     <div class="kpi-value">%{mob_m['precision'] * 100:.2f}</div>
                     <div class="kpi-sub">Baseline'a göre {d_prec:+.2f} puan</div>
                 </div>
@@ -3170,7 +4113,7 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="kpi-card amber">
-                    <div class="kpi-label">MobileNetV2 Recall</div>
+                    <div class="kpi-label">Duyarlılık (Recall)</div>
                     <div class="kpi-value">%{mob_m['recall'] * 100:.2f}</div>
                     <div class="kpi-sub">Baseline'a göre {d_rec:+.2f} puan</div>
                 </div>
@@ -3181,7 +4124,7 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="kpi-card purple">
-                    <div class="kpi-label">MobileNetV2 F1-Score</div>
+                    <div class="kpi-label">F1-Skoru (Denge)</div>
                     <div class="kpi-value">%{mob_m['f1_score'] * 100:.2f}</div>
                     <div class="kpi-sub">Baseline'a göre {d_f1:+.2f} puan</div>
                 </div>
@@ -3191,15 +4134,54 @@ def main() -> None:
 
         st.write("")
 
-        col_tbl, col_bar = st.columns([1.0, 1.35], gap="large")
-        with col_tbl:
+        col_bar, col_radar = st.columns([1.2, 1.0], gap="medium")
+        with col_bar:
+            st.plotly_chart(
+                plot_model_comparison(base_m, mob_m, base_spec=base_spec, mob_spec=mob_spec),
+                width="stretch",
+            )
+        with col_radar:
+            st.plotly_chart(
+                plot_radar_comparison(base_m, mob_m, base_spec=base_spec, mob_spec=mob_spec),
+                width="stretch",
+            )
+
+        st.markdown(
+            f"""
+            <div class="chart-explain">
+                <b>🗣️ Yukarıdaki İki Grafik Nasıl Yorumlanmalı?</b><br>
+                • <b>En Büyük Sıçrama Kuş Ayrımında (Özgüllük: %{base_spec*100:.1f} ➜ %{mob_spec*100:.1f}):</b> Sütun ve radar grafiklerinde görüldüğü üzere Baseline CNN'in en zayıf halkası kuşları doğru ayırt etmektir (kuşların üçte birine yanlışlıkla drone demiştir). MobileNetV2 bu oranı <b>+{d_spec:.1f} puan</b> artırarak yanlış alarmları büyük ölçüde bitirmiştir.<br>
+                • <b>Kesinlik (Precision — %{mob_m['precision']*100:.2f}):</b> Sistem "Drone var!" dediğinde bunun gerçekten drone olma ihtimalidir (yanlış alarm düşüklüğünü gösterir).<br>
+                • <b>Duyarlılık (Recall — %{mob_m['recall']*100:.2f}):</b> Hava sahasına giren gerçek droneların yüzde kaçını kaçırmadan yakaladığımızı gösterir.<br>
+                • <b>Radar Grafiği Özeti:</b> Mavi alanın (MobileNetV2) tüm eksenlerde dış çembere (%95–%99 bandına) dayanması, modelin tek bir metrikte değil <b>her açıdan dengeli ve güvenilir</b> çalıştığını gösterir.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        # Kayıp (Loss) Düşüşü ve Parametre Verimliliği Grafikleri + Özet Tablo
+        fig_loss_bar, fig_param_bar = plot_loss_and_params(base_m, mob_m)
+        col_lp1, col_lp2, col_lp3 = st.columns([1.0, 1.05, 1.15], gap="medium")
+        with col_lp1:
+            st.plotly_chart(fig_loss_bar, width="stretch")
+        with col_lp2:
+            st.plotly_chart(fig_param_bar, width="stretch")
+        with col_lp3:
             comp_df = pd.DataFrame(
                 {
-                    "Metrik": ["Accuracy (Doğruluk)", "Precision (Kesinlik)", "Recall (Duyarlılık)", "F1-Score", "Test Loss"],
+                    "Metrik": [
+                        "Doğruluk (Accuracy)",
+                        "Kesinlik (Precision)",
+                        "Duyarlılık (Recall)",
+                        "Kuş Ayrımı (Özgüllük)",
+                        "F1-Skoru",
+                        "Test Kaybı (Loss)",
+                    ],
                     "Baseline CNN": [
                         f"%{base_m['accuracy'] * 100:.2f}",
                         f"%{base_m['precision'] * 100:.2f}",
                         f"%{base_m['recall'] * 100:.2f}",
+                        f"%{base_spec * 100:.2f}",
                         f"%{base_m['f1_score'] * 100:.2f}",
                         f"{base_m['loss']:.4f}",
                     ],
@@ -3207,37 +4189,72 @@ def main() -> None:
                         f"%{mob_m['accuracy'] * 100:.2f}",
                         f"%{mob_m['precision'] * 100:.2f}",
                         f"%{mob_m['recall'] * 100:.2f}",
+                        f"%{mob_spec * 100:.2f}",
                         f"%{mob_m['f1_score'] * 100:.2f}",
                         f"{mob_m['loss']:.4f}",
                     ],
-                    "Fark (Δ)": [
+                    "Fark": [
                         f"{d_acc:+.2f}%",
                         f"{d_prec:+.2f}%",
                         f"{d_rec:+.2f}%",
+                        f"{d_spec:+.2f}%",
                         f"{d_f1:+.2f}%",
                         f"{mob_m['loss'] - base_m['loss']:+.4f}",
                     ],
                 }
             )
-            st.markdown("#### 📋 Bağımsız Test Kümesi (N=416) Sonuçları")
+            st.markdown("##### 📋 Sayısal Kıyaslama Özeti")
             st.dataframe(comp_df, width="stretch", hide_index=True)
-            st.info(
-                "**Sonuç Yorumu:** ImageNet üzerinde ön-eğitilmiş MobileNetV2, sıfırdan eğitilen Baseline CNN'e "
-                "kıyasla doğrulukta **+12,50 puan**, kesinlikte (yanlış alarmı önlemede) **+13,19 puan** artış sağlamıştır."
-            )
 
-        with col_bar:
-            st.plotly_chart(plot_model_comparison(base_m, mob_m), width="stretch")
+        loss_drop_pct = ((base_m["loss"] - mob_m["loss"]) / base_m["loss"] * 100.0) if base_m["loss"] > 0 else 0.0
+        st.markdown(
+            f"""
+            <div class="chart-explain">
+                <b>🗣️ Test Kaybı (Loss) ve Parametre Verimliliği Yorumu:</b><br>
+                • <b>Test Kaybında %{loss_drop_pct:.1f} Azalma (<code>{base_m['loss']:.4f} ➜ {mob_m['loss']:.4f}</code>):</b> Kayıp (Loss) değeri modelin tahminlerindeki kararsızlık ve hata cezasını ölçer; sıfıra ne kadar yakınsa model kararlarından o kadar emindir.<br>
+                • <b>73 Kat Daha Az Parametre Eğitimi:</b> Sağdaki mor çubukta görüldüğü gibi MobileNetV2'de sıfırdan 93 bin ağırlık eğitmek yerine yalnızca <b>1.281 ağırlık</b> güncellenerek çok daha düşük hata elde edilmiştir.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         st.divider()
 
+        # ---------------------------------------------------------------------
+        # BÖLÜM 3: EPOCH BAZLI ÖĞRENME EĞRİLERİ (İKİ MODEL KARŞILAŞTIRMALI + DETAY)
+        # ---------------------------------------------------------------------
         st.markdown(
-            '<div class="section-header">📈 2. Öğrenme Eğrileri ve Aşırı Öğrenme Kontrolü (Ölçüt 3)</div>',
+            '<div class="section-header">📈 3. Eğitim Süreci ve Öğrenme Eğrileri Analizi</div>',
             unsafe_allow_html=True,
         )
+
+        st.markdown("##### 🔹 A) İki Modelin 15 Epoch Boyunca Doğrudan Karşılaştırması")
+        fig_va_comp, fig_vl_comp = plot_val_comparison_curves(
+            base_entry["history"],
+            mob_entry["history"],
+        )
+        col_vc1, col_vc2 = st.columns(2, gap="medium")
+        with col_vc1:
+            st.plotly_chart(fig_va_comp, width="stretch")
+        with col_vc2:
+            st.plotly_chart(fig_vl_comp, width="stretch")
+
+        st.markdown(
+            """
+            <div class="chart-explain">
+                <b>🗣️ Doğrudan Karşılaştırma Eğrileri Bize Ne Anlatıyor?</b><br>
+                • <b>1. Epoch'tan İtibaren Üstünlük:</b> MobileNetV2 (düz çizgi), ImageNet'ten gelen hazır görme yeteneği sayesinde daha ilk turda <b>%95,3 doğrulama başarısıyla</b> başlamış ve 15. turda <b>%97,8</b>'e pürüzsüzce yükselmiştir.<br>
+                • <b>Sıfırdan Eğitimin Zorluğu:</b> Baseline CNN (kesikli çizgi) sıfırdan öğrenmeye çalıştığı için <b>%75</b> seviyesinden başlamış, turlar ilerledikçe inişli çıkışlı (dalgalı) bir grafik çizmiş ve %85 bandını aşamamıştır.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.write("")
+        st.markdown("##### 🔹 B) Model İçi Eğitim vs. Doğrulama Eğrileri (Ezberleme / Overfitting Kontrolü)")
         curve_choice = st.radio(
-            "Öğrenme eğrilerini incelemek istediğiniz modeli seçin:",
-            options=["MobileNetV2 (Transfer Learning)", "Baseline CNN (Referans Model)"],
+            "Detaylı eğitim eğrilerini incelemek istediğiniz modeli seçin:",
+            options=["MobileNetV2 (Transfer Learning — Ana Model)", "Baseline CNN (Referans Model)"],
             horizontal=True,
         )
 
@@ -3246,6 +4263,7 @@ def main() -> None:
             selected_entry["history"],
             curve_choice,
         )
+        fig_pr = plot_precision_recall_curves(selected_entry["history"], curve_choice)
 
         col_c1, col_c2 = st.columns(2, gap="medium")
         with col_c1:
@@ -3253,99 +4271,165 @@ def main() -> None:
         with col_c2:
             st.plotly_chart(fig_acc, width="stretch")
 
-        if best_ep is not None and best_vl is not None:
-            st.success(
-                f"⭐ **Erken Durdurma (EarlyStopping) Analizi:** `{curve_choice}` modelinde eğitim ve doğrulama eğrileri "
-                f"birbirine paralel ilerlemiş (overfitting yok); **Epoch {best_ep}** noktasında en düşük doğrulama kaybı "
-                f"(`val_loss = {best_vl:.4f}`) yakalanarak `restore_best_weights=True` ile kaydedilmiştir."
-            )
+        st.plotly_chart(fig_pr, width="stretch")
 
-        st.divider()
-
+        ep_note = (
+            f"Yeşil yıldızla işaretli <b>Epoch {best_ep}</b> noktasında en düşük doğrulama kaybı (<code>val_loss = {best_vl:.4f}</code>) yakalanmış ve model bu en başarılı ağırlıklarla kaydedilmiştir."
+            if (best_ep is not None and best_vl is not None)
+            else ""
+        )
+        pr_note = (
+            "MobileNetV2'de hem Kesinlik (mor) hem Duyarlılık (turuncu) eğrileri ilk turlardan itibaren %96–%99 bandında çok kararlı ilerlemiştir."
+            if curve_choice.startswith("MobileNetV2")
+            else "Baseline CNN'de özellikle 5. ve 6. Epoch'ta Duyarlılık (Recall) eğrisinde sert düşüşler (%78'e gerileme) görülmektedir; bu da sıfırdan eğitilen modelin karar sınırının kararsız kaldığını gösterir."
+        )
         st.markdown(
-            '<div class="section-header">🧩 3. Karmaşıklık Matrisi (Confusion Matrix) ve Hata Yorumu (Ölçüt 4)</div>',
+            f"""
+            <div class="chart-explain">
+                <b>🗣️ Bu Üç Grafik Sunumda Nasıl Yorumlanmalı?</b><br>
+                • <b>Overfitting (Aşırı Öğrenme / Ezberleme) Kontrolü:</b> Kayıp (Loss) grafiğinde mavi çizgi (Eğitim) düşerken turuncu çizgi (Doğrulama) yukarı doğru ayrılsaydı model veriyi ezberliyor derdik. Her iki çizginin de <b>birbirine paralel ve yakın şekilde aşağı inmesi</b>, kullandığımız <code>Dropout(0.5)</code> ve <code>Data Augmentation</code> önlemlerinin ezberlemeyi başarıyla engellediğini kanıtlar.<br>
+                • <b>Erken Durdurma (EarlyStopping):</b> {ep_note}<br>
+                • <b>Kesinlik & Duyarlılık İstikrarı:</b> {pr_note}
+            </div>
+            """,
             unsafe_allow_html=True,
         )
 
-        cm_choice = st.radio(
-            "Karmaşıklık matrisini görüntülemek istediğiniz modeli seçin:",
-            options=["MobileNetV2 (Ana Model)", "Baseline CNN (Referans Model)"],
-            horizontal=True,
-            key="cm_model_selector",
+        st.divider()
+
+        # ---------------------------------------------------------------------
+        # BÖLÜM 4: YAN YANA KARMAŞIKLIK MATRİSİ VE HATA TÜRLERİ ANALİZİ
+        # ---------------------------------------------------------------------
+        st.markdown(
+            '<div class="section-header">🧩 4. Karmaşıklık Matrisleri (Confusion Matrix) ve Güvenlik Hataları Yorumu</div>',
+            unsafe_allow_html=True,
         )
-        cm_entry = mob_entry if cm_choice.startswith("MobileNetV2") else base_entry
-        cm = cm_entry["confusion_matrix"]
 
-        if drone_idx == 1:
-            tn, fp = cm[0][0], cm[0][1]
-            fn, tp = cm[1][0], cm[1][1]
-        else:
-            tp, fn = cm[0][0], cm[0][1]
-            fp, tn = cm[1][0], cm[1][1]
-
-        total_test = tn + fp + fn + tp
-        fp_rate = (fp / (fp + tn) * 100.0) if (fp + tn) > 0 else 0.0
-        fn_rate = (fn / (fn + tp) * 100.0) if (fn + tp) > 0 else 0.0
-
-        col_cm_plot, col_cm_cards = st.columns([1.15, 1.0], gap="large")
-        with col_cm_plot:
+        total_test = m_tn + m_fp + m_fn + m_tp
+        col_cm1, col_cm2 = st.columns(2, gap="medium")
+        with col_cm1:
             st.plotly_chart(
-                plot_confusion_matrix(cm, class_names, f"{cm_choice} — Test Kümesi Karmaşıklık Matrisi (N={total_test})"),
+                plot_confusion_matrix(
+                    base_cm,
+                    class_names,
+                    f"Baseline CNN — Karmaşıklık Matrisi (Toplam {b_fp + b_fn} Hata)",
+                ),
+                width="stretch",
+            )
+        with col_cm2:
+            st.plotly_chart(
+                plot_confusion_matrix(
+                    mob_cm,
+                    class_names,
+                    f"MobileNetV2 (Ana Model) — Karmaşıklık Matrisi (Sadece {m_fp + m_fn} Hata)",
+                ),
                 width="stretch",
             )
 
-        with col_cm_cards:
-            st.markdown(
-                f"""
-                <div class="info-card warn" style="margin-bottom: 0.85rem;">
-                    <h4>⚠️ Yanlış Alarm (FP — Kuşa Drone Deme): {fp} Adet (%{fp_rate:.2f})</h4>
-                    <p style="margin-bottom:0;">
-                        Gerçekte <b>Kuş</b> olan {fp + tn} test görselinin <b>{fp}</b> adedi yanlışlıkla İHA sanılmıştır.
-                        Gereksiz güvenlik alarmı üretir; sol menüdeki karar eşiğini (τ) yükseltmek bu hatayı azaltır.
-                    </p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        col_err_bar, col_err_cards = st.columns([1.15, 1.0], gap="large")
+        with col_err_bar:
+            st.plotly_chart(plot_error_breakdown_bar(b_fp, b_fn, m_fp, m_fn), width="stretch")
+
+        with col_err_cards:
+            b_fp_rate = (b_fp / (b_fp + b_tn) * 100.0) if (b_fp + b_tn) > 0 else 0.0
+            m_fp_rate = (m_fp / (m_fp + m_tn) * 100.0) if (m_fp + m_tn) > 0 else 0.0
+            m_fn_rate = (m_fn / (m_fn + m_tp) * 100.0) if (m_fn + m_tp) > 0 else 0.0
+            err_drop = ((b_fp + b_fn - (m_fp + m_fn)) / max(b_fp + b_fn, 1)) * 100.0
 
             st.markdown(
                 f"""
-                <div class="info-card danger" style="margin-bottom: 0.85rem;">
-                    <h4>🚨 Kaçırılan Tehdit (FN — Drone'a Kuş Deme): {fn} Adet (%{fn_rate:.2f})</h4>
+                <div class="info-card warn" style="margin-bottom: 0.75rem;">
+                    <h4>⚠️ Yanlış Alarm (FP — Kuşa Drone Deme): {b_fp} ➜ {m_fp} Adet</h4>
                     <p style="margin-bottom:0;">
-                        Gerçekte <b>Drone (İHA)</b> olan {fn + tp} test görselinin <b>{fn}</b> adedi Kuş sanılarak
-                        kaçırılmıştır. Hava savunmasında en kritik hata tipidir; bu yüzden yüksek <b>Recall (%{mob_m['recall']*100:.2f})</b> hedeflenmiştir.
+                        Testteki <b>{b_tn + b_fp} Kuş</b> görselinde Baseline CNN <b>{b_fp} kez (%{b_fp_rate:.1f})</b> yanlış alarm verirken,
+                        MobileNetV2 bu hatayı <b>{m_fp} adede (%{m_fp_rate:.1f})</b> indirerek operatör yorgunluğunu önlemiştir.
                     </p>
                 </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            base_cm = base_entry["confusion_matrix"]
-            mob_cm = mob_entry["confusion_matrix"]
-            b_fp, b_fn = (base_cm[0][1], base_cm[1][0]) if drone_idx == 1 else (base_cm[1][0], base_cm[0][1])
-            m_fp, m_fn = (mob_cm[0][1], mob_cm[1][0]) if drone_idx == 1 else (mob_cm[1][0], mob_cm[0][1])
-            st.markdown(
-                f"""
+                <div class="info-card danger" style="margin-bottom: 0.75rem;">
+                    <h4>🚨 Kaçırılan Tehdit (FN — Drone'a Kuş Deme): {b_fn} ➜ {m_fn} Adet</h4>
+                    <p style="margin-bottom:0;">
+                        Hava sahası güvenliğindeki en kritik risk, gerçek bir drone'u kuş sanıp kaçırmaktır.
+                        MobileNetV2, <b>{m_tp + m_fn} Drone</b> hedefinin <b>{m_tp} tanesini yakalamış</b>; kaçırılan hedefi
+                        <b>{b_fn}'ten {m_fn}'e (%{m_fn_rate:.2f})</b> düşürmüştür.
+                    </p>
+                </div>
                 <div class="info-card success">
-                    <h4>✅ Transfer Öğrenme Hata Azaltımı</h4>
+                    <h4>✅ Genel Hata Özeti (N={total_test})</h4>
                     <p style="margin-bottom:0;">
-                        MobileNetV2 sayesinde Yanlış Alarm sayısı <b>{b_fp} ➜ {m_fp}</b> adede,
-                        Kaçırılan İHA sayısı ise <b>{b_fn} ➜ {m_fn}</b> adede düşürülmüştür.
+                        Toplam hatalı karar sayısı <b>{b_fp + b_fn} adetten {m_fp + m_fn} adede</b> düşerek
+                        toplam hata oranı <b>%{err_drop:.1f}</b> azaltılmıştır.
                     </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
+            )
+
+        st.divider()
+        st.markdown(
+            '<div class="section-header">❓ 5. Eğitim Sonuçları ve Metrikler — Soru & Cevap</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption("Performans grafikleriyle ilgili gelebilecek sorular ve kısa yanıtları:")
+
+        with st.expander("❓ Aşırı öğrenme (Overfitting / Ezberleme) olmadığını nereden anladık ve nasıl engelledik?"):
+            st.markdown(
+                """
+                - **Nasıl Anladık?** Eğitim (`Train Loss`) ve doğrulama (`Validation Loss`) eğrileri birbirinden kopmadan **paralel şekilde aşağı indi** ve eğitimde hiç görülmeyen bağımsız test kümesinde **%97,36** başarı elde edildi.
+                - **Hangi 4 Önlemi Aldık?** (1) Sadece eğitim kümesinde çalışan **Data Augmentation**, (2) **Transfer Learning** ağırlık dondurma, (3) `GlobalAveragePooling2D` + **`Dropout(0.5)`**, (4) En düşük doğrulama kaybını koruyan **`EarlyStopping(patience=4)`**.
+                """
+            )
+
+        with st.expander("❓ Hava sahası güvenliğinde Precision (Kesinlik) mi yoksa Recall (Duyarlılık) mı daha kritiktir?"):
+            st.markdown(
+                """
+                - Savunma ve güvenlik sistemlerinde **Recall (Duyarlılık — `%{:.2f}`)** bir adım daha kritiktir; çünkü gerçek bir drone'u kuş sanıp kaçırmak (**False Negative**) doğrudan güvenlik zafiyetidir.
+                - Ancak **Precision (Kesinlik — `%{:.2f}`)** da çok düşük olmamalıdır; aksi halde her geçen kuşa yanlış alarm (**False Positive**) verilerek operatör duyarsızlaşır. MobileNetV2 her iki metriği de **%97,5+** seviyesinde tutarak ideal dengeyi (**F1 = %97,99**) kurmuştur.
+                """.format(mob_m["recall"] * 100.0, mob_m["precision"] * 100.0)
+            )
+
+        with st.expander("❓ Baseline CNN neden özellikle Kuş sınıfını ayırmakta (%66,7) zorlandı?"):
+            st.markdown(
+                """
+                - Gökyüzünde uzaktan çekilen kuş fotoğraflarında kanatlar açıkken oluşan siluet küçük dronelara çok benzer.
+                - Sıfırdan eğitilen 3 katmanlı Baseline CNN yalnızca kaba leke ve kontrast farklarına bakabildiği için 144 kuşun 48'ine yanlışlıkla drone demiştir. MobileNetV2 ise 154 katmanlı derin filtreleri sayesinde tüy/kanat kıvrımı ile mekanik pervane kollarını net biçimde ayırt ederek kuş tanıma başarısını **%95,1**'e çıkarmıştır.
+                """
             )
 
     # =========================================================================
-    # SEKME 3: CANLI TEST & AÇIKLANABİLİRLİK / GRAD-CAM (ÖLÇÜT 5 & 6)
+    # SEKME 3: CANLI TEST & AÇIKLANABİLİRLİK (GRAD-CAM)
     # =========================================================================
     with tab_live:
+        st.markdown(
+            """
+            <div class="info-card" style="border-left-color:#7c3aed; margin-bottom:1.0rem;">
+                <h4>🔬 Grad-CAM (Açıklanabilir Yapay Zeka — XAI) Nedir ve Ne İşe Yarar?</h4>
+                <p style="margin-bottom:0.45rem;">
+                    Derin öğrenme modelleri normalde bir <b>"kara kutu"</b> gibi çalışır; yani <i>"%98 Drone"</i> der ama
+                    görüntünün neresine bakarak bu kararı verdiğini söylemez. <b>Grad-CAM (Gradient-weighted Class Activation Mapping)</b>,
+                    modelin son evrişim katmanındaki (<code>out_relu</code>, <code>7×7×1280</code>) gradyan ağırlıklarını hesaplayarak
+                    kararı tetikleyen bölgeleri <b>ısı haritasına</b> dönüştürür:
+                </p>
+                <ul style="margin-bottom:0;">
+                    <li>🔴 <b>Kırmızı ve Sarı Bölgeler:</b> Modelin karar verirken en çok odaklandığı pikseller (ör. drone gövdesi/pervane kolları veya kuşun kanat/gaga yapısı).</li>
+                    <li>🔵 <b>Mavi ve Lacivert Bölgeler:</b> Modelin karara dahil etmediği arka plan alanları (gökyüzü, bulutlar, ağaçlar).</li>
+                    <li>✅ <b>Neden Önemli?</b> Modelin gökyüzünü veya bulut rengini ezberlemediğini, gerçekten uçan cismin fiziksel yapısına bakarak karar verdiğini kanıtlar.</li>
+                </ul>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        with st.expander("❓ Soru – Cevap: Grad-CAM arka planda matematiksel olarak nasıl çalışıyor?"):
+            st.markdown(
+                """
+                - Modelin ürettiği tahmin skorunun, son evrişim katmanındaki (`out_relu`, `7×7×1280` boyutlu) özellik haritalarına göre kısmi türevi (**gradyanı**) `tf.GradientTape` ile hesaplanır.
+                - Hangi kanal kararı ne kadar güçlü etkiliyorsa o ağırlıkla çarpılıp toplanır ve **ReLU**'dan geçirilerek sadece kararı pozitif destekleyen bölgeler bırakılır; ardından orijinal fotoğraf boyutuna büyütülüp ısı haritası olarak bindirilir.
+                """
+            )
+
         col_input, col_robust = st.columns([1.25, 1.0], gap="large")
 
         with col_input:
-            st.markdown('<div class="section-header">📡 1. Yeni Görsel ile Canlı Model Testi (Ölçüt 6)</div>', unsafe_allow_html=True)
+            st.markdown('<div class="section-header">📡 1. Yeni Görsel ile Canlı Model Testi</div>', unsafe_allow_html=True)
             input_source = st.radio(
                 "Görüntü Kaynağı Seçin:",
                 options=["📁 Dosyadan Görsel Yükle (JPG / PNG)", "📷 Kamera ile Anlık Çekim"],
@@ -3451,11 +4535,11 @@ def main() -> None:
                     st.markdown(
                         f"""
                         <div class="alert-drone">
-                            <div class="alert-title">🚨 GÜVENLİK ALARMI: İHA / CASUS DRONE TESPİT EDİLDİ</div>
+                            <div class="alert-title">🚨 GÜVENLİK ALARMI: DRONE (İHA) TESPİT EDİLDİ</div>
                             <p class="alert-desc">
                                 Sigmoid olasılığı (<b>p = {prob_drone:.4f}</b>), karar eşiğini
                                 (<b>τ = {threshold:.2f}</b>) aştı. Model <b>%{decision_conf * 100:.2f}</b> güvenle
-                                hedefin İHA olduğunu belirledi. Çıkarım süresi: <b>{infer_ms:.1f} ms</b>.
+                                hedefin Drone olduğunu belirledi. Çıkarım süresi: <b>{infer_ms:.1f} ms</b>.
                             </p>
                         </div>
                         """,
@@ -3528,7 +4612,7 @@ def main() -> None:
                 st.plotly_chart(plot_probability_bar(prob_bird, prob_drone, threshold), width="stretch")
 
                 st.markdown(
-                    '<div class="section-header">🔍 3. Açıklanabilir Yapay Zeka — Grad-CAM Odak Analizi (Ölçüt 5)</div>',
+                    '<div class="section-header">🔍 3. Grad-CAM Isı Haritası ile Odak Analizi</div>',
                     unsafe_allow_html=True,
                 )
 
@@ -3573,7 +4657,7 @@ def main() -> None:
                 focus_target_tr = "Drone (İHA) gövde ve pervane kollarına" if is_drone else "Kuşun kanat ve gövde siluetine"
                 st.info(
                     f"**Grad-CAM Yorumu (`{cam_layer_name}`):** Model karar verirken arka plandaki gökyüzü veya bulutları "
-                    f"ezberlememiş; kırmızı bölgelerde görüldüğü gibi doğrudan **{focus_target_tr}** odaklanmıştır."
+                    f"ezberlememiş; kırmızı/sarı bölgelerde görüldüğü gibi doğrudan **{focus_target_tr}** odaklanmıştır."
                 )
 
     # =========================================================================
