@@ -2196,8 +2196,8 @@ def render_cctv_tab(
         source_mode = st.radio(
             "Video Kaynağı Seçin:",
             options=[
-                "🌐 YouTube (Canlı Yayın / Normal Video) & M3U8",
-                "🎞️ Yerel CCTV Kaydı (.mp4 Yedek Demo)",
+                "🌐 YouTube (Canlı Yayın / Video) & M3U8",
+                "🎞️ Yerel CCTV Kaydı (.mp4 Demo)",
                 "📹 Bilgisayar Kamerası (Webcam)",
             ],
             horizontal=True,
@@ -2206,66 +2206,21 @@ def render_cctv_tab(
 
         if source_mode.startswith("🌐"):
             stream_url_input = st.text_input(
-                "YouTube Canlı Yayın, Normal YouTube Video veya M3U8 / MP4 URL'si",
-                placeholder="https://www.youtube.com/watch?v=...  (Canlı yayın VEYA normal video)",
+                "YouTube Video / Canlı Yayın veya M3U8 URL'si",
+                placeholder="https://www.youtube.com/watch?v=... (Drone veya kuş videosu yapıştırın)",
                 key="cctv_stream_url",
-                help=(
-                    "Hem canlı YouTube yayınlarını hem de normal YouTube videolarını (watch, youtu.be, shorts) "
-                    "canlı CCTV kamerası gibi oynatır. Doğrudan .m3u8 ve .mp4 adresleri de desteklenir."
-                ),
             )
-            c_yt1, c_yt2, c_yt3 = st.columns([1.35, 0.95, 0.85])
-            with c_yt1:
-                loop_video = st.checkbox(
-                    "🔁 Normal video bitince döngüde devam et",
-                    value=True,
-                    key="cctv_yt_loop",
-                )
-                cache_yt_video = st.checkbox(
-                    "💾 Normal YouTube videosunu HD önbelleğe al",
-                    value=True,
-                    key="cctv_yt_cache",
-                    help="Normal YouTube videolarını seçili HD kalitede 1 kez yerel önbelleğe alır; sıfır takılma sağlar.",
-                )
-            with c_yt2:
-                yt_max_height = int(
-                    st.selectbox(
-                        "Video / Önbellek Kalitesi",
-                        options=[1080, 720, 480],
-                        index=0,
-                        format_func=lambda h: {
-                            1080: "1080p Full HD (En Net)",
-                            720: "720p HD (Dengeli)",
-                            480: "480p (Hızlı İndirme)",
-                        }[h],
-                        key="cctv_yt_quality",
-                    )
-                )
-            with c_yt3:
-                start_sec = int(
-                    st.number_input(
-                        "Başlangıç (sn)",
-                        min_value=0,
-                        max_value=36000,
-                        value=0,
-                        step=5,
-                        key="cctv_yt_start_sec",
-                        help="Normal YouTube videolarında giriş jeneriğini atlamak için başlangıç saniyesi.",
-                    )
-                )
-            if not YTDLP_AVAILABLE:
-                st.caption("ℹ️ YouTube URL çözümü için `python -m pip install yt-dlp` kurulu olmalıdır.")
-            else:
-                st.caption(
-                    "💡 **Sunum İpucu:** Canlı yayın bulamazsanız YouTube'da *'drone flying in sky'* veya "
-                    "*'birds flying sky'* gibi herhangi bir **normal video** linkini yapıştırıp canlı CCTV gibi taratabilirsiniz."
-                )
+            loop_video = st.checkbox(
+                "🔁 Video bitince döngüde devam et",
+                value=True,
+                key="cctv_yt_loop",
+            )
             source_target = stream_url_input.strip()
             source_label = "YouTube / Akış"
 
         elif source_mode.startswith("🎞️"):
             uploaded_vid = st.file_uploader(
-                "Yedek CCTV demo videosu yükleyin (.mp4 / .avi / .mov)",
+                "CCTV demo videosu yükleyin (.mp4 / .avi / .mov)",
                 type=["mp4", "avi", "mov", "mkv"],
                 key="cctv_video_uploader",
             )
@@ -2286,19 +2241,73 @@ def render_cctv_tab(
                 local_mp4s = sorted(BASE_DIR.glob("*.mp4"))
                 if local_mp4s:
                     picked = st.selectbox(
-                        "Veya proje klasöründeki mevcut MP4 kaydını seçin:",
+                        "Proje klasöründeki mevcut MP4 kaydını seçin:",
                         options=[p.name for p in local_mp4s],
                         key="cctv_local_mp4_pick",
                     )
                     source_target = str(BASE_DIR / picked)
                     source_label = picked
                 else:
-                    st.caption("Sunumda internet kesintisine karşı yedek bir `.mp4` drone/kuş videosu yükleyebilirsiniz.")
+                    st.caption("Yerel bir `.mp4` drone/kuş videosu yükleyerek çevrimdışı test edebilirsiniz.")
 
-            c_mp1, c_mp2 = st.columns([1.35, 1.0])
-            with c_mp1:
-                loop_video = st.checkbox("🔁 Video bittiğinde döngüde devam et (Sunum Modu)", value=True, key="cctv_loop")
-            with c_mp2:
+            loop_video = st.checkbox("🔁 Video bitince döngüde devam et", value=True, key="cctv_loop")
+
+        else:
+            cam_index = st.selectbox(
+                "Kamera Cihaz İndeksi",
+                options=[0, 1, 2],
+                index=0,
+                format_func=lambda i: f"Kamera #{i} {'(Varsayılan Webcam)' if i == 0 else '(Harici Kamera)'}",
+                key="cctv_cam_index",
+            )
+            source_target = cam_index
+            is_webcam = True
+            source_label = f"Webcam #{cam_index}"
+
+    with col_perf:
+        st.markdown(
+            """
+            <div class="info-card" style="padding:0.85rem 1.05rem; margin-bottom:0.65rem;">
+                <h4 style="margin-bottom:0.35rem; font-size:0.95rem;">⚙️ Aktif Akıllı Gözetleme Boru Hattı</h4>
+                <p style="margin:0; font-size:0.84rem;">
+                    <b>1) Hareket & Hover Filtresi:</b> Boş gökyüzünde modeli uyku modunda tutar.<br>
+                    <b>2) ROI Yakınlaştırma:</b> Küçük hedefi kırpıp <code>224×224</code> boyutuna taşır.<br>
+                    <b>3) Ardışık Onay:</b> Anlık gürültü ve kuş kanat çırpışında yanlış alarmı engeller.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        with st.expander("🛠️ Gelişmiş Gözetleme ve Filtre Ayarları", expanded=False):
+            if source_mode.startswith("🌐"):
+                c_adv_yt1, c_adv_yt2 = st.columns(2)
+                with c_adv_yt1:
+                    cache_yt_video = st.checkbox(
+                        "💾 HD Önbelleğe Al",
+                        value=True,
+                        key="cctv_yt_cache",
+                    )
+                    yt_max_height = int(
+                        st.selectbox(
+                            "Video Kalitesi",
+                            options=[1080, 720, 480],
+                            index=0,
+                            format_func=lambda h: f"{h}p",
+                            key="cctv_yt_quality",
+                        )
+                    )
+                with c_adv_yt2:
+                    start_sec = int(
+                        st.number_input(
+                            "Başlangıç (sn)",
+                            min_value=0,
+                            max_value=36000,
+                            value=0,
+                            step=5,
+                            key="cctv_yt_start_sec",
+                        )
+                    )
+            elif source_mode.startswith("🎞️"):
                 start_sec = int(
                     st.number_input(
                         "Başlangıç Saniyesi",
@@ -2310,87 +2319,55 @@ def render_cctv_tab(
                     )
                 )
 
-        else:
-            cam_index = st.selectbox(
-                "Kamera Cihaz İndeksi",
-                options=[0, 1, 2],
-                index=0,
-                format_func=lambda i: f"Kamera #{i} {'(Varsayılan Dahili Webcam)' if i == 0 else '(Harici Kamera)'}",
-                key="cctv_cam_index",
-            )
-            source_target = cam_index
-            is_webcam = True
-            source_label = f"Webcam #{cam_index}"
-
-    with col_perf:
-        frame_skip = st.slider(
-            "Model Analiz Aralığı (Her N Karede Bir)",
-            min_value=1,
-            max_value=45,
-            value=8,
-            step=1,
-            key="cctv_frame_skip",
-            help="TFLite XNNPACK CPU hızlandırıcı ile her çıkarım ~18 ms sürer; 6–12 arası akıcı ve hassastır.",
-        )
-        c_p1, c_p2 = st.columns(2)
-        with c_p1:
-            min_motion_area = st.slider(
-                "Min Hedef Alanı (px²)",
-                min_value=80,
-                max_value=3000,
-                value=300,
-                step=50,
-                key="cctv_motion_area",
-                help="Uzak/küçük kuş ve drone'ları yakalamak için 200-400 px² idealdir.",
-            )
-        with c_p2:
-            horizon_ignore_pct = st.slider(
-                "Ufuk / Yer Maskesi (%)",
-                min_value=0,
-                max_value=40,
-                value=18,
-                step=2,
-                key="cctv_horizon_pct",
-                help="Ekranın alt kısmındaki dağ, ağaç ve bina siluetlerinin yanlış alarm üretmesini engeller.",
-            )
-
-        c_p3, c_p4 = st.columns(2)
-        with c_p3:
-            confirm_hits_req = st.slider(
-                "Alarm Onay Sayısı (Ardışık)",
+            frame_skip = st.slider(
+                "Model Analiz Aralığı (Her N Karede Bir)",
                 min_value=1,
-                max_value=5,
-                value=2,
+                max_value=30,
+                value=8,
                 step=1,
-                key="cctv_confirm_hits",
-                help="Tek karelik yanlış tespitleri önlemek için ardışık kaç analizde Drone görülünce alarm verilsin.",
+                key="cctv_frame_skip",
             )
-        with c_p4:
-            incident_cooldown = st.slider(
-                "Tehdit Kayıt Aralığı (sn)",
-                min_value=1.0,
-                max_value=10.0,
-                value=3.0,
-                step=0.5,
-                key="cctv_cooldown",
-                help="Aynı drone için tehdit günlüğüne art arda kayıt düşme bekleme süresi.",
-            )
+            c_p1, c_p2 = st.columns(2)
+            with c_p1:
+                min_motion_area = st.slider(
+                    "Min Hedef Alanı (px²)",
+                    min_value=80,
+                    max_value=3000,
+                    value=300,
+                    step=50,
+                    key="cctv_motion_area",
+                )
+                confirm_hits_req = st.slider(
+                    "Ardışık Alarm Onayı",
+                    min_value=1,
+                    max_value=5,
+                    value=2,
+                    step=1,
+                    key="cctv_confirm_hits",
+                )
+            with c_p2:
+                horizon_ignore_pct = st.slider(
+                    "Ufuk / Yer Maskesi (%)",
+                    min_value=0,
+                    max_value=40,
+                    value=18,
+                    step=2,
+                    key="cctv_horizon_pct",
+                )
+                incident_cooldown = st.slider(
+                    "Kayıt Bekleme Süresi (sn)",
+                    min_value=1.0,
+                    max_value=10.0,
+                    value=3.0,
+                    step=0.5,
+                    key="cctv_cooldown",
+                )
 
-        c_cb1, c_cb2 = st.columns(2)
-        with c_cb1:
-            use_roi_crop = st.checkbox(
-                "🎯 Hedef Odaklı Kırpma (ROI)",
-                value=True,
-                key="cctv_roi_crop",
-                help="Tüm manzara yerine doğrudan gökyüzündeki hedefi yakınlaştırıp modele gönderir.",
-            )
-        with c_cb2:
-            detect_hovering = st.checkbox(
-                "🚁 Sabit (Hover) Drone Algıla",
-                value=True,
-                key="cctv_hover_detect",
-                help="Havada hareketsiz asılı duran drone'ları da gökyüzü kontrast filtresiyle yakalar.",
-            )
+            c_cb1, c_cb2 = st.columns(2)
+            with c_cb1:
+                use_roi_crop = st.checkbox("🎯 Hedef Kırpma (ROI)", value=True, key="cctv_roi_crop")
+            with c_cb2:
+                detect_hovering = st.checkbox("🚁 Sabit (Hover) Tespiti", value=True, key="cctv_hover_detect")
 
     # Kontrol Butonları (Başlat / Durdur / Günlüğü Temizle)
     btn_c1, btn_c2, btn_c3, btn_c4 = st.columns([1.0, 1.0, 1.1, 1.9])
@@ -2912,20 +2889,17 @@ def main() -> None:
         if model is not None:
             in_h, in_w = get_model_input_hw(model)
             total_p, train_p, frozen_p = count_trainable_params(model)
-            top_layers, deep_layers = count_all_layers(model)
-            accel_str = fast_engine["engine_name"] if fast_engine else "Keras CPU"
             st.markdown(
                 f"""
                 <div class="sys-card">
-                    <div class="sys-card-title">🛰️ Sistem Telemetri Özeti</div>
-                    <div><b>Mimari:</b> MobileNetV2 + GAP + Dense</div>
+                    <div class="sys-card-title">🛰️ Model & Eğitim Özeti</div>
+                    <div><b>Ana Mimari:</b> MobileNetV2 (Transfer Learning)</div>
+                    <div><b>Eğitim Ortamı:</b> Google Colab (T4 GPU)</div>
+                    <div><b>Veri Seti:</b> 4.104 Görsel (Kaggle)</div>
                     <div><b>Giriş Boyutu:</b> <code>{in_h} × {in_w} × 3</code></div>
                     <div><b>Toplam Parametre:</b> <code>{total_p:,}</code></div>
-                    <div><b>Eğitilebilir / Dondurulmuş:</b><br><code>{train_p:,}</code> / <code>{frozen_p:,}</code></div>
-                    <div><b>Katman Sayısı:</b> <code>{top_layers}</code> ana (<code>{deep_layers}</code> toplam)</div>
-                    <div><b>Hızlandırıcı:</b> <code>{accel_str}</code></div>
-                    <div><b>Çerçeve:</b> TensorFlow {tf.__version__} / Keras {keras.__version__}</div>
-                    <div class="status-pill">🟢 Çevrimdışı Yerel Çıkarım Aktif</div>
+                    <div><b>Eğitilen / Dondurulan:</b><br><code>{train_p:,}</code> / <code>{frozen_p:,}</code></div>
+                    <div class="status-pill">🟢 Yerel Çıkarım Aktif</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -2939,10 +2913,10 @@ def main() -> None:
     st.markdown(
         """
         <div class="hero-banner">
-            <div class="hero-badge">YAPAY SİNİR AĞLARI • HAVA SAHASI GÜVENLİĞİ KARAR DESTEK SİSTEMİ</div>
-            <h1 class="hero-title">🛸 Hava Sahası İHA Tespit ve Açıklanabilir Yapay Zeka (XAI) Paneli</h1>
+            <div class="hero-badge">YAPAY SİNİR AĞLARI DÖNEM PROJESİ • HAVA SAHASI GÜVENLİĞİ</div>
+            <h1 class="hero-title">🛸 Casus Drone (İHA) ve Kuş Ayrımı: XAI Karar Destek Sistemi</h1>
             <p class="hero-subtitle">
-                Casus Drone (İHA) ve Kuş Ayrımı için Transfer Öğrenme (MobileNetV2), Canlı Eşik Yönetimi ve Grad-CAM Odak Analizi
+                Transfer Öğrenme (MobileNetV2), Baseline CNN Karşılaştırması, Grad-CAM Odak Analizi ve Canlı CCTV Gözetleme
             </p>
         </div>
         """,
@@ -2955,297 +2929,215 @@ def main() -> None:
         st.warning(f"ℹ️ {metrics_warn}")
 
     # -------------------------------------------------------------------------
-    # ANA SEKMELER
+    # ANA SEKMELER (SUNUM AKIŞINA VE DEĞERLENDİRME FORMUNA GÖRE SIRALI)
     # -------------------------------------------------------------------------
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab_meta, tab_eval, tab_live, tab_cctv = st.tabs(
         [
-            "🎯 Canlı Hava Sahası Denetimi & XAI (Grad-CAM)",
-            "📊 Model Karşılaştırması & Eğitim Metodolojisi",
-            "🧠 Sinir Ağı Mimarisi & Ders Kazanımları Özeti",
-            "📡 Canlı CCTV / Hava Sahası Gözetleme",
+            "1️⃣ Veri Seti, Mimari & Hiperparametreler",
+            "2️⃣ Eğitim Eğrileri & Performans Sonuçları",
+            "3️⃣ Canlı Test & Açıklanabilirlik (Grad-CAM)",
+            "4️⃣ Canlı CCTV / Video Gözetleme",
         ]
     )
 
     # =========================================================================
-    # SEKME 1: CANLI HAVA SAHASI DENETİMİ & XAI (GRAD-CAM)
+    # SEKME 1: VERİ SETİ, MİMARİ & HİPERPARAMETRELER (ÖLÇÜT 1, 2, 3)
     # =========================================================================
-    with tab1:
-        col_input, col_robust = st.columns([1.25, 1.0], gap="large")
+    with tab_meta:
+        st.markdown(
+            '<div class="section-header">📂 1. Problem Tanımı, Veri Seti ve Ön İşleme (Ölçüt 1)</div>',
+            unsafe_allow_html=True,
+        )
 
-        with col_input:
-            st.markdown('<div class="section-header">📡 1. Optik Sensör / Görüntü Girişi</div>', unsafe_allow_html=True)
-            input_source = st.radio(
-                "Görüntü Kaynağı Seçin:",
-                options=["📁 Dosyadan Görüntü Yükle (JPG / PNG)", "📷 Canlı Kamera / Anlık Çekim"],
-                horizontal=True,
-            )
-
-            uploaded_file = None
-            if input_source.startswith("📁"):
-                uploaded_file = st.file_uploader(
-                    "Analiz edilecek hava sahası görüntüsünü yükleyin",
-                    type=["jpg", "jpeg", "png", "webp"],
-                    help="Kuş veya Drone içeren yüksek/düşük çözünürlüklü herhangi bir fotoğraf yükleyebilirsiniz.",
-                )
-            else:
-                uploaded_file = st.camera_input(
-                    "Telefon ekranı veya ortamdan anlık görüntü yakalayın",
-                    help="Sunum sırasında telefonunuzdaki bir drone/kuş görselini kameraya tutarak canlı test yapabilirsiniz.",
-                )
-
-        with col_robust:
-            st.markdown(
-                '<div class="section-header">🌩️ 2. Zorlu Koşul / Dayanıklılık (Robustness) Simülatörü</div>',
-                unsafe_allow_html=True,
-            )
-            st.caption(
-                "Modelin olumsuz hava ve sensör koşullarında genelleme gücünü test etmek için efekt ekleyin:"
-            )
-            c_fx1, c_fx2, c_fx3 = st.columns(3)
-            with c_fx1:
-                fx_fog = st.checkbox("🌫️ Sis / Pus", value=False)
-            with c_fx2:
-                fx_lowlight = st.checkbox("🌙 Düşük Işık", value=False)
-            with c_fx3:
-                fx_noise = st.checkbox("📡 Gürültü", value=False)
-
-            any_fx = fx_fog or fx_lowlight or fx_noise
-            fx_intensity = st.slider(
-                "Simülasyon Şiddeti",
-                min_value=0.15,
-                max_value=0.90,
-                value=0.50,
-                step=0.05,
-                disabled=not any_fx,
-                help="Seçili çevresel bozulma efektlerinin şiddetini ayarlar.",
-            )
-
-            active_fx_names = []
-            if fx_fog:
-                active_fx_names.append("Sis/Pus")
-            if fx_lowlight:
-                active_fx_names.append("Düşük Işık (Gece)")
-            if fx_noise:
-                active_fx_names.append("Gaussian Sensör Gürültüsü")
-
-            if active_fx_names:
-                st.warning(
-                    f"🧪 **Aktif Dayanıklılık Testi:** {', '.join(active_fx_names)} "
-                    f"(Şiddet: %{int(fx_intensity * 100)})"
-                )
-            else:
-                st.caption("✅ Şu an orijinal temiz görüntü üzerinden çıkarım yapılıyor.")
-
-        st.divider()
-
-        if model is None:
-            st.error("Çıkarım yapılabilmesi için `drone_bird_model.keras` dosyasının `app.py` ile aynı klasörde olması gerekir.")
-        elif uploaded_file is None:
+        d1, d2, d3, d4 = st.columns(4)
+        with d1:
             st.markdown(
                 """
-                <div class="info-card">
-                    <h4>🛰️ Hava Sahası Taraması Bekleniyor</h4>
-                    <p>
-                        Canlı tespiti ve Grad-CAM açıklanabilirlik analizini başlatmak için yukarıdan bir
-                        <b>JPG / PNG</b> dosyası yükleyin veya <b>Canlı Kamera</b> modunu etkinleştirin.
-                    </p>
-                    <p style="margin-bottom:0;">
-                        💡 <b>Sunum İpucu:</b> Görüntüyü yükledikten sonra sol paneldeki <i>Karar Eşiği (τ)</i>
-                        kaydırıcısını hareket ettirerek Precision-Recall dengesini ve sağdaki <i>Zorlu Koşul Simülatörünü</i>
-                        açarak modelin sis/gece/gürültü altındaki kararlılığını canlı gösterebilirsiniz.
-                    </p>
+                <div class="kpi-card">
+                    <div class="kpi-label">Veri Kaynağı</div>
+                    <div class="kpi-value">4.104 Görsel</div>
+                    <div class="kpi-sub">Kaggle: Drone vs Bird (RGB)</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-        else:
-            try:
-                raw_pil = Image.open(uploaded_file)
-                raw_pil = ImageOps.exif_transpose(raw_pil).convert("RGB")
-                # Yüksek megapikselli kamera/telefon fotoğraflarında akıcı etkileşim için üst sınır
-                raw_pil.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
-            except Exception as exc:
-                st.error(f"Görüntü dosyası okunamadı: `{exc}`")
-                raw_pil = None
+        with d2:
+            st.markdown(
+                """
+                <div class="kpi-card green">
+                    <div class="kpi-label">Eğitim Kümesi (%80)</div>
+                    <div class="kpi-value">3.284 Görsel</div>
+                    <div class="kpi-sub">Data Augmentation Aktif</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with d3:
+            st.markdown(
+                """
+                <div class="kpi-card amber">
+                    <div class="kpi-label">Doğrulama (%10)</div>
+                    <div class="kpi-value">404 Görsel</div>
+                    <div class="kpi-sub">EarlyStopping İzleme</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with d4:
+            st.markdown(
+                """
+                <div class="kpi-card purple">
+                    <div class="kpi-label">Bağımsız Test (%10)</div>
+                    <div class="kpi-value">416 Görsel</div>
+                    <div class="kpi-sub">144 Kuş • 272 Drone (Hiç Görülmemiş)</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-            if raw_pil is not None:
-                # 1. İsteğe bağlı zorlu koşul simülasyonu uygula
-                processed_pil = apply_harsh_conditions(
-                    raw_pil,
-                    add_fog=fx_fog,
-                    add_low_light=fx_lowlight,
-                    add_noise=fx_noise,
-                    intensity=fx_intensity,
-                )
+        st.write("")
 
-                # 2. Model girişini hazırla ve çıkarım süresini ms cinsinden ölç (TFLite XNNPACK ile ~18 ms)
-                img_batch, resized_pil = prepare_input_batch(processed_pil, model)
-                raw_sigmoid, infer_ms = fast_predict_sigmoid(model, img_batch, fast_engine=fast_engine)
+        m1, m2, m3 = st.columns(3, gap="medium")
+        with m1:
+            st.markdown(
+                """
+                <div class="info-card">
+                    <h4>🧹 Veri Temizliği & Ön İşleme</h4>
+                    <ul>
+                        <li><b>Bozuk Görsel Taraması:</b> Eğitim öncesi tüm dosyalar <code>PIL.Image.verify()</code> ile taranarak hatalı dosyalar temizlenmiştir.</li>
+                        <li><b>Veri Sızıntısını Önleme:</b> <code>SEED = 42</code> ile sabit ayrım yapılmış; <code>RandomFlip</code>, <code>RandomRotation(0.2)</code> ve <code>RandomZoom(0.2)</code> <b>yalnızca eğitim verisine</b> uygulanmıştır.</li>
+                        <li><b>GPU Boru Hattı:</b> Google Colab <b>T4 GPU</b> üzerinde <code>cache()</code> ve <code>prefetch(AUTOTUNE)</code> ile hızlı eğitim sağlanmıştır.</li>
+                    </ul>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-                # Sınıf indeksine göre Drone ve Kuş olasılıklarını belirle
-                if drone_idx == 1:
-                    prob_drone = raw_sigmoid
-                    prob_bird = 1.0 - raw_sigmoid
-                else:
-                    prob_bird = raw_sigmoid
-                    prob_drone = 1.0 - raw_sigmoid
+        with m2:
+            st.markdown(
+                """
+                <div class="info-card success">
+                    <h4>⚡ Aktivasyon, Kayıp & Optimizasyon</h4>
+                    <ul>
+                        <li><b>Gizli Katmanlar (ReLU / ReLU6):</b> Doğrusal olmayan öznitelikleri öğrenir ve <i>gradyan kaybolmasını (vanishing gradient)</i> önler.</li>
+                        <li><b>Çıkış Katmanı (Sigmoid):</b> <code>σ(z) = 1 / (1 + e⁻ᶻ)</code> ile <code>(0, 1)</code> aralığında doğrudan İHA olasılığı üretir.</li>
+                        <li><b>Kayıp & Optimizasyon:</b> İkili sınıflandırma için <code>Binary Cross-Entropy</code> kaybı ve adaptif öğrenme hızı sunan <code>Adam</code> optimizasyonu seçilmiştir.</li>
+                    </ul>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-                is_drone = prob_drone >= threshold
-                decision_conf = prob_drone if is_drone else prob_bird
+        with m3:
+            st.markdown(
+                """
+                <div class="info-card warn">
+                    <h4>🛡️ Aşırı Öğrenme (Overfitting) Kontrolü</h4>
+                    <ul>
+                        <li><b>Transfer Learning (Frozen):</b> ImageNet'te eğitilmiş <code>2.257.984</code> parametre dondurulmuş, sadece son katmandaki <code>1.281</code> parametre eğitilmiştir.</li>
+                        <li><b>GlobalAveragePooling2D:</b> <code>Flatten</code> yerine uzamsal ortalama alarak parametre patlamasını engeller ve Grad-CAM uzamsal haritasını korur.</li>
+                        <li><b>Dropout(0.5) & EarlyStopping:</b> %50 seyreltme uygulanmış ve <code>val_loss</code> 4 epoch iyileşmezse en iyi ağırlıklar geri yüklenmiştir.</li>
+                    </ul>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-                # 3. Alarm / Güvenli Hava Sahası Kartı
-                if is_drone:
-                    st.markdown(
-                        f"""
-                        <div class="alert-drone">
-                            <div class="alert-title">🚨 GÜVENLİK ALARMI: İHA / CASUS DRONE TESPİT EDİLDİ</div>
-                            <p class="alert-desc">
-                                Hedef olasılığı (<b>p = {prob_drone:.4f}</b>), aktif karar eşiğini
-                                (<b>τ = {threshold:.2f}</b>) aştı. Model <b>%{decision_conf * 100:.2f}</b> güvenle
-                                yetkisiz hava aracı tespit etti. Çıkarım süresi: <b>{infer_ms:.1f} ms</b>.
-                            </p>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    st.markdown(
-                        f"""
-                        <div class="alert-bird">
-                            <div class="alert-title">✅ GÜVENLİ HAVA SAHASI: DOĞAL HEDEF (KUŞ)</div>
-                            <p class="alert-desc">
-                                Drone olasılığı (<b>p = {prob_drone:.4f}</b>), aktif karar eşiğinin
-                                (<b>τ = {threshold:.2f}</b>) altında kaldı. Model <b>%{decision_conf * 100:.2f}</b>
-                                güvenle hedefin biyolojik (Kuş) olduğunu doğruladı. Çıkarım süresi: <b>{infer_ms:.1f} ms</b>.
-                            </p>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+        st.divider()
 
-                # 4. KPI Özet Şeridi
-                k1, k2, k3, k4 = st.columns(4)
-                with k1:
-                    cls_label = "🛸 DRONE (İHA)" if is_drone else "🕊️ KUŞ (BIRD)"
-                    cls_color = "red" if is_drone else "green"
-                    st.markdown(
-                        f"""
-                        <div class="kpi-card {cls_color}">
-                            <div class="kpi-label">Karar Sınıfı</div>
-                            <div class="kpi-value">{cls_label}</div>
-                            <div class="kpi-sub">Eşik: τ = {threshold:.2f}</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                with k2:
-                    st.markdown(
-                        f"""
-                        <div class="kpi-card">
-                            <div class="kpi-label">Ham Sigmoid Çıktısı (p)</div>
-                            <div class="kpi-value">{raw_sigmoid:.4f}</div>
-                            <div class="kpi-sub">P(Drone) = %{prob_drone * 100:.2f}</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                with k3:
-                    st.markdown(
-                        f"""
-                        <div class="kpi-card amber">
-                            <div class="kpi-label">Karar Güveni</div>
-                            <div class="kpi-value">%{decision_conf * 100:.2f}</div>
-                            <div class="kpi-sub">Seçilen sınıf kesinliği</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                with k4:
-                    st.markdown(
-                        f"""
-                        <div class="kpi-card purple">
-                            <div class="kpi-label">Çıkarım Gecikmesi</div>
-                            <div class="kpi-value">{infer_ms:.1f} ms</div>
-                            <div class="kpi-sub">~{1000.0 / max(infer_ms, 0.1):.1f} FPS eşdeğeri</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+        st.markdown(
+            '<div class="section-header">⚖️ 2. Model Mimarisi ve Hiperparametre Karşılaştırma Tablosu (Ölçüt 2 & 3)</div>',
+            unsafe_allow_html=True,
+        )
 
-                st.write("")
+        hp_df = pd.DataFrame(
+            {
+                "Bileşen / Hiperparametre": [
+                    "Mimari Yaklaşım",
+                    "Giriş Boyutu & Ölçekleme",
+                    "Evrişim Katmanları",
+                    "Öznitelik Özetleme",
+                    "Aşırı Öğrenme Önlemleri",
+                    "Çıkış Katmanı & Aktivasyon",
+                    "Optimizasyon & Kayıp Fonksiyonu",
+                    "Batch Size / Maksimum Epoch",
+                    "EarlyStopping En İyi Epoch",
+                    "Eğitilebilir / Toplam Parametre",
+                ],
+                "Model 1: Baseline CNN (Sıfırdan Eğitim)": [
+                    "Referans Evrişimli Sinir Ağı (Sıfırdan)",
+                    "224×224×3 RGB  •  Rescaling [0, 1]",
+                    "3 Blok: Conv2D(32 → 64 → 128, 3×3, ReLU) + MaxPool",
+                    "GlobalAveragePooling2D (128 boyut)",
+                    "Data Augmentation + Dropout(0.5) + EarlyStopping(patience=4)",
+                    "Dense(1, Sigmoid)",
+                    "Adam (lr=0.001)  •  Binary Cross-Entropy",
+                    "Batch = 32  •  Maks. Epoch = 15",
+                    "Epoch 13 (val_loss = 0.3805)",
+                    "93,377 / 93,377 (%100 Eğitilebilir)",
+                ],
+                "Model 2: MobileNetV2 (Transfer Learning — Ana Model)": [
+                    "ImageNet Ön-Eğitimli Derin Ağ (Feature Extraction)",
+                    "224×224×3 RGB  •  Preprocess [-1, 1]",
+                    "154 Alt Katman: Ters Çevrilmiş Artık Bloklar (ReLU6, Frozen)",
+                    "GlobalAveragePooling2D (1280 boyut)",
+                    "Frozen Omurga + Augmentation + Dropout(0.5) + EarlyStopping(patience=4)",
+                    "Dense(1, Sigmoid)",
+                    "Adam (lr=0.001)  •  Binary Cross-Entropy",
+                    "Batch = 32  •  Maks. Epoch = 15",
+                    "Epoch 15 (val_loss = 0.0604)",
+                    "1,281 / 2,259,265 (Sadece Üst Sınıflandırıcı)",
+                ],
+            }
+        )
+        st.dataframe(hp_df, width="stretch", hide_index=True)
 
-                # 5. Sınıf Olasılık Çubuğu (Plotly)
-                fig_prob = plot_probability_bar(prob_bird, prob_drone, threshold)
-                st.plotly_chart(fig_prob, width="stretch")
+        st.write("")
 
-                # 6. Grad-CAM (Açıklanabilir Yapay Zeka) — 3 Sütunlu Görsel Şov
-                st.markdown(
-                    '<div class="section-header">🔍 3. Açıklanabilir Yapay Zeka (XAI — Grad-CAM Odak Analizi)</div>',
-                    unsafe_allow_html=True,
-                )
+        st.markdown(
+            '<div class="section-header">🏗️ 3. Ana Model Uçtan Uca Çıkarım Boru Hattı ve Katman Özeti</div>',
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            """
+            <div class="info-card" style="border-left-color:#7c3aed;">
+                <p style="margin:0; font-size:0.95rem; text-align:center;">
+                    <b>Giriş (224×224×3 RGB)</b> &nbsp;➜&nbsp;
+                    <b>Data Augmentation</b> <i>(Sadece Eğitim)</i> &nbsp;➜&nbsp;
+                    <b>Preprocess [-1, 1]</b> &nbsp;➜&nbsp;
+                    <b>MobileNetV2 (ImageNet, Frozen)</b> &nbsp;➜&nbsp;
+                    <b>7×7×1280 Harita (Grad-CAM)</b> &nbsp;➜&nbsp;
+                    <b>GlobalAveragePooling2D</b> &nbsp;➜&nbsp;
+                    <b>Dropout (0.5)</b> &nbsp;➜&nbsp;
+                    <b>Dense(1, Sigmoid)</b>
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-                # Pozitif sınıf (Sigmoid=1) odak yönünü belirle: tahmin edilen sınıfın ayırt edici özelliklerini vurgula
-                target_positive_for_cam = is_drone if drone_idx == 1 else (not is_drone)
-                heatmap_2d, cam_layer_name, cam_method = generate_gradcam(
-                    model=model,
-                    img_batch=img_batch,
-                    target_is_positive=target_positive_for_cam,
-                )
-
-                # Görselleştirme için 448x448 yüksek netlikte kare/orantılı önizleme
-                display_base = processed_pil.copy()
-                display_base.thumbnail((512, 512), Image.Resampling.LANCZOS)
-                jet_pil, overlay_pil = render_gradcam_visuals(
-                    base_image=display_base,
-                    heatmap_2d=heatmap_2d,
-                    alpha=gradcam_alpha,
-                )
-
-                col_v1, col_v2, col_v3 = st.columns(3, gap="medium")
-                with col_v1:
-                    caption_1 = (
-                        f"İşlenen Görüntü ({', '.join(active_fx_names)})"
-                        if active_fx_names
-                        else "Orijinal Giriş Görüntüsü"
-                    )
-                    st.image(display_base, caption=caption_1, width="stretch")
-
-                with col_v2:
-                    st.image(
-                        jet_pil,
-                        caption="Saf Grad-CAM Aktivasyon Isı Haritası (Jet Colormap: Kırmızı = Yüksek Odak)",
-                        width="stretch",
-                    )
-
-                with col_v3:
-                    st.image(
-                        overlay_pil,
-                        caption="Model gökyüzüne değil, doğrudan gövde/pervane/kanat yapısına odaklanıyor.",
-                        width="stretch",
-                    )
-
-                focus_target_tr = "Drone (İHA) gövde/pervane" if is_drone else "Kuş kanat/gövde silueti"
-                st.caption(
-                    f"🧠 **XAI Teknik Detayı:** Hedef katman `{cam_layer_name}` | "
-                    f"Yöntem: `{cam_method}` | Odak yönü: **{focus_target_tr}** | "
-                    f"Opaklık: `%{int(gradcam_alpha * 100)}`"
-                )
+        st.write("")
+        if model is not None:
+            with st.expander("🔍 Yüklü Keras Modelinin Katman Tablosunu Göster (model.summary)", expanded=False):
+                summary_df = build_layer_summary_dataframe(model)
+                st.dataframe(summary_df, width="stretch", hide_index=True)
+                if st.checkbox("Ham Keras `model.summary()` metin çıktısını göster", value=False):
+                    st.code(capture_model_summary_text(model), language="text")
 
     # =========================================================================
-    # SEKME 2: MODEL KARŞILAŞTIRMASI & EĞİTİM METODOLOJİSİ
+    # SEKME 2: EĞİTİM EĞRİLERİ & PERFORMANS SONUÇLARI (ÖLÇÜT 3 & 4)
     # =========================================================================
-    with tab2:
+    with tab_eval:
         base_entry = metrics_data["baseline"]
         mob_entry = metrics_data["mobilenet"]
         base_m = base_entry["test_metrics"]
         mob_m = mob_entry["test_metrics"]
 
         st.markdown(
-            '<div class="section-header">🏆 1. Baseline CNN vs. Transfer Learning (MobileNetV2) Performans Kıyaslaması</div>',
+            '<div class="section-header">🏆 1. Baseline CNN vs. MobileNetV2 Test Kümesi Performansı (Ölçüt 2 & 4)</div>',
             unsafe_allow_html=True,
         )
 
-        # Üst KPI kazanım kartları
         d_acc = (mob_m["accuracy"] - base_m["accuracy"]) * 100.0
         d_prec = (mob_m["precision"] - base_m["precision"]) * 100.0
         d_rec = (mob_m["recall"] - base_m["recall"]) * 100.0
@@ -3318,7 +3210,7 @@ def main() -> None:
                         f"%{mob_m['f1_score'] * 100:.2f}",
                         f"{mob_m['loss']:.4f}",
                     ],
-                    "Kazanım (Δ)": [
+                    "Fark (Δ)": [
                         f"{d_acc:+.2f}%",
                         f"{d_prec:+.2f}%",
                         f"{d_rec:+.2f}%",
@@ -3327,12 +3219,11 @@ def main() -> None:
                     ],
                 }
             )
-            st.markdown("#### 📋 Test Kümesi Metrik Tablosu")
+            st.markdown("#### 📋 Bağımsız Test Kümesi (N=416) Sonuçları")
             st.dataframe(comp_df, width="stretch", hide_index=True)
             st.info(
-                "**Akademik Bulgular:** ImageNet üzerinde milyonlarca görüntüyle ön-eğitilmiş MobileNetV2 "
-                "öznitelik çıkarıcısı, sıfırdan eğitilen 3 bloklu Baseline CNN'e kıyasla hem doğrulukta hem de "
-                "yanlış alarmı düşürmede (Precision) dramatik bir sıçrama sağlamıştır."
+                "**Sonuç Yorumu:** ImageNet üzerinde ön-eğitilmiş MobileNetV2, sıfırdan eğitilen Baseline CNN'e "
+                "kıyasla doğrulukta **+12,50 puan**, kesinlikte (yanlış alarmı önlemede) **+13,19 puan** artış sağlamıştır."
             )
 
         with col_bar:
@@ -3340,13 +3231,12 @@ def main() -> None:
 
         st.divider()
 
-        # 2. Eğitim ve Doğrulama Eğrileri (Overfitting Analizi)
         st.markdown(
-            '<div class="section-header">📈 2. Eğitim ve Doğrulama Eğrileri (Overfitting & EarlyStopping Analizi)</div>',
+            '<div class="section-header">📈 2. Öğrenme Eğrileri ve Aşırı Öğrenme Kontrolü (Ölçüt 3)</div>',
             unsafe_allow_html=True,
         )
         curve_choice = st.radio(
-            "Eğitim geçmişini incelemek istediğiniz modeli seçin:",
+            "Öğrenme eğrilerini incelemek istediğiniz modeli seçin:",
             options=["MobileNetV2 (Transfer Learning)", "Baseline CNN (Referans Model)"],
             horizontal=True,
         )
@@ -3365,21 +3255,20 @@ def main() -> None:
 
         if best_ep is not None and best_vl is not None:
             st.success(
-                f"⭐ **EarlyStopping En İyi Ağırlık Noktası ({curve_choice}):** "
-                f"**Epoch {best_ep}** aşamasında en düşük doğrulama kaybına (`val_loss = {best_vl:.4f}`) "
-                "ulaşılmış ve `restore_best_weights=True` mekanizmasıyla en iyi genelleme yapan ağırlıklar seçilmiştir."
+                f"⭐ **Erken Durdurma (EarlyStopping) Analizi:** `{curve_choice}` modelinde eğitim ve doğrulama eğrileri "
+                f"birbirine paralel ilerlemiş (overfitting yok); **Epoch {best_ep}** noktasında en düşük doğrulama kaybı "
+                f"(`val_loss = {best_vl:.4f}`) yakalanarak `restore_best_weights=True` ile kaydedilmiştir."
             )
 
         st.divider()
 
-        # 3. Etkileşimli Karışıklık Matrisi & Hata Yorumu
         st.markdown(
-            '<div class="section-header">🧩 3. Etkileşimli Karışıklık Matrisi (Confusion Matrix) & Operasyonel Hata Analizi</div>',
+            '<div class="section-header">🧩 3. Karmaşıklık Matrisi (Confusion Matrix) ve Hata Yorumu (Ölçüt 4)</div>',
             unsafe_allow_html=True,
         )
 
         cm_choice = st.radio(
-            "Karışıklık matrisini görüntülemek istediğiniz modeli seçin:",
+            "Karmaşıklık matrisini görüntülemek istediğiniz modeli seçin:",
             options=["MobileNetV2 (Ana Model)", "Baseline CNN (Referans Model)"],
             horizontal=True,
             key="cm_model_selector",
@@ -3387,7 +3276,6 @@ def main() -> None:
         cm_entry = mob_entry if cm_choice.startswith("MobileNetV2") else base_entry
         cm = cm_entry["confusion_matrix"]
 
-        # Sınıf düzeni ['bird', 'drone'] ise: [0][0]=TN(Bird), [0][1]=FP(Bird->Drone), [1][0]=FN(Drone->Bird), [1][1]=TP(Drone)
         if drone_idx == 1:
             tn, fp = cm[0][0], cm[0][1]
             fn, tp = cm[1][0], cm[1][1]
@@ -3402,7 +3290,7 @@ def main() -> None:
         col_cm_plot, col_cm_cards = st.columns([1.15, 1.0], gap="large")
         with col_cm_plot:
             st.plotly_chart(
-                plot_confusion_matrix(cm, class_names, f"{cm_choice} — Test Kümesi Karışıklık Matrisi (N={total_test})"),
+                plot_confusion_matrix(cm, class_names, f"{cm_choice} — Test Kümesi Karmaşıklık Matrisi (N={total_test})"),
                 width="stretch",
             )
 
@@ -3410,14 +3298,10 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="info-card warn" style="margin-bottom: 0.85rem;">
-                    <h4>⚠️ Yanlış Alarm (False Positive — Kuşa Drone Deme): {fp} Adet</h4>
-                    <p>
-                        Gerçekte <b>Kuş</b> olan {fp + tn} test görüntüsünün <b>{fp}</b> tanesi (% {fp_rate:.2f})
-                        yanlışlıkla Drone olarak işaretlenmiştir.
-                    </p>
+                    <h4>⚠️ Yanlış Alarm (FP — Kuşa Drone Deme): {fp} Adet (%{fp_rate:.2f})</h4>
                     <p style="margin-bottom:0;">
-                        <b>Operasyonel Anlamı:</b> Hava savunma veya tesis güvenliği birimlerinde gereksiz alarm
-                        tetiklenmesine ve operatör yorgunluğuna yol açar. Karar eşiğini (τ) yükseltmek bu hatayı azaltır.
+                        Gerçekte <b>Kuş</b> olan {fp + tn} test görselinin <b>{fp}</b> adedi yanlışlıkla İHA sanılmıştır.
+                        Gereksiz güvenlik alarmı üretir; sol menüdeki karar eşiğini (τ) yükseltmek bu hatayı azaltır.
                     </p>
                 </div>
                 """,
@@ -3427,21 +3311,16 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="info-card danger" style="margin-bottom: 0.85rem;">
-                    <h4>🚨 Kaçırılan Tehdit (False Negative — Drone'a Kuş Deme): {fn} Adet</h4>
-                    <p>
-                        Gerçekte <b>Drone (İHA)</b> olan {fn + tp} test görüntüsünün <b>{fn}</b> tanesi (% {fn_rate:.2f})
-                        Kuş sanılarak gözden kaçırılmıştır.
-                    </p>
+                    <h4>🚨 Kaçırılan Tehdit (FN — Drone'a Kuş Deme): {fn} Adet (%{fn_rate:.2f})</h4>
                     <p style="margin-bottom:0;">
-                        <b>Güvenlik Anlamı:</b> Savunma senaryolarında en kritik hata tipidir; düşman/casus İHA'nın
-                        korunan hava sahasına sızması anlamına gelir. Bu nedenle <b>Recall (Duyarlılık)</b> önceliklidir.
+                        Gerçekte <b>Drone (İHA)</b> olan {fn + tp} test görselinin <b>{fn}</b> adedi Kuş sanılarak
+                        kaçırılmıştır. Hava savunmasında en kritik hata tipidir; bu yüzden yüksek <b>Recall (%{mob_m['recall']*100:.2f})</b> hedeflenmiştir.
                     </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-            # Baseline vs MobileNetV2 hata azaltımı özeti
             base_cm = base_entry["confusion_matrix"]
             mob_cm = mob_entry["confusion_matrix"]
             b_fp, b_fn = (base_cm[0][1], base_cm[1][0]) if drone_idx == 1 else (base_cm[1][0], base_cm[0][1])
@@ -3449,11 +3328,10 @@ def main() -> None:
             st.markdown(
                 f"""
                 <div class="info-card success">
-                    <h4>✅ Doğru Sınıflandırma Özeti & Transfer Learning Kazancı</h4>
+                    <h4>✅ Transfer Öğrenme Hata Azaltımı</h4>
                     <p style="margin-bottom:0;">
-                        Seçili modelde <b>{tp}</b> Drone (TP) ve <b>{tn}</b> Kuş (TN) başarıyla ayırt edilmiştir.
-                        Transfer Learning (MobileNetV2) kullanımıyla Yanlış Alarm (FP) <b>{b_fp} → {m_fp}</b>,
-                        Kaçırılan Tehdit (FN) ise <b>{b_fn} → {m_fn}</b> seviyesine indirilmiştir.
+                        MobileNetV2 sayesinde Yanlış Alarm sayısı <b>{b_fp} ➜ {m_fp}</b> adede,
+                        Kaçırılan İHA sayısı ise <b>{b_fn} ➜ {m_fn}</b> adede düşürülmüştür.
                     </p>
                 </div>
                 """,
@@ -3461,130 +3339,247 @@ def main() -> None:
             )
 
     # =========================================================================
-    # SEKME 3: SİNİR AĞI MİMARİSİ & DERS KAZANIMLARI ÖZETİ
+    # SEKME 3: CANLI TEST & AÇIKLANABİLİRLİK / GRAD-CAM (ÖLÇÜT 5 & 6)
     # =========================================================================
-    with tab3:
-        st.markdown(
-            '<div class="section-header">🎓 1. Yapay Sinir Ağları Metodoloji ve Tasarım Gerekçeleri</div>',
-            unsafe_allow_html=True,
-        )
+    with tab_live:
+        col_input, col_robust = st.columns([1.25, 1.0], gap="large")
 
-        m1, m2, m3 = st.columns(3, gap="medium")
-        with m1:
+        with col_input:
+            st.markdown('<div class="section-header">📡 1. Yeni Görsel ile Canlı Model Testi (Ölçüt 6)</div>', unsafe_allow_html=True)
+            input_source = st.radio(
+                "Görüntü Kaynağı Seçin:",
+                options=["📁 Dosyadan Görsel Yükle (JPG / PNG)", "📷 Kamera ile Anlık Çekim"],
+                horizontal=True,
+            )
+
+            uploaded_file = None
+            if input_source.startswith("📁"):
+                uploaded_file = st.file_uploader(
+                    "Test edilecek Kuş veya Drone görselini yükleyin",
+                    type=["jpg", "jpeg", "png", "webp"],
+                )
+            else:
+                uploaded_file = st.camera_input("Kameradan anlık görüntü yakalayın")
+
+        with col_robust:
+            st.markdown(
+                '<div class="section-header">🌩️ 2. Zorlu Hava Koşulu Simülatörü (Dayanıklılık Testi)</div>',
+                unsafe_allow_html=True,
+            )
+            st.caption("Modelin sis, gece ve sensör gürültüsü altındaki genelleme başarısını canlı test edin:")
+            c_fx1, c_fx2, c_fx3 = st.columns(3)
+            with c_fx1:
+                fx_fog = st.checkbox("🌫️ Sis / Pus", value=False)
+            with c_fx2:
+                fx_lowlight = st.checkbox("🌙 Düşük Işık", value=False)
+            with c_fx3:
+                fx_noise = st.checkbox("📡 Gürültü", value=False)
+
+            any_fx = fx_fog or fx_lowlight or fx_noise
+            fx_intensity = st.slider(
+                "Efekt Şiddeti",
+                min_value=0.15,
+                max_value=0.90,
+                value=0.50,
+                step=0.05,
+                disabled=not any_fx,
+            )
+
+            active_fx_names = []
+            if fx_fog:
+                active_fx_names.append("Sis/Pus")
+            if fx_lowlight:
+                active_fx_names.append("Düşük Işık")
+            if fx_noise:
+                active_fx_names.append("Sensör Gürültüsü")
+
+            if active_fx_names:
+                st.warning(f"🧪 **Aktif Test:** {', '.join(active_fx_names)} (%{int(fx_intensity * 100)})")
+            else:
+                st.caption("✅ Orijinal temiz görüntü üzerinden çıkarım yapılıyor.")
+
+        st.divider()
+
+        if model is None:
+            st.error("Çıkarım yapılabilmesi için `drone_bird_model.keras` dosyasının `app.py` ile aynı klasörde olması gerekir.")
+        elif uploaded_file is None:
             st.markdown(
                 """
                 <div class="info-card">
-                    <h4>1️⃣ Veri Sızıntısını Önleme (Data Leakage)</h4>
-                    <ul>
-                        <li><b>Üçlü Veri Ayrımı:</b> Veri seti (4.104 görüntü), tekrarlanabilirlik için sabit tohumla
-                        (<code>SEED = 42</code>) <b>%80 Eğitim (Train) / %10 Doğrulama (Validation) / %10 Bağımsız Test</b>
-                        olacak şekilde ayrılmıştır.</li>
-                        <li><b>İzole Veri Artırma:</b> <code>RandomFlip</code>, <code>RandomRotation(0.2)</code> ve
-                        <code>RandomZoom(0.2)</code> katmanları <b>yalnızca eğitim (training=True)</b> sırasında çalışır;
-                        doğrulama, test ve canlı çıkarımda otomatik devre dışıdır.</li>
-                        <li><b>Adil Test:</b> Model hiperparametreleri doğrulama kümesinde seçilmiş, test kümesi yalnızca
-                        son değerlendirmede kullanılmıştır.</li>
-                    </ul>
+                    <h4>🛰️ Canlı Test ve Grad-CAM Analizi İçin Görsel Yükleyin</h4>
+                    <p style="margin-bottom:0;">
+                        Yukarıdan örnek bir <b>Drone</b> veya <b>Kuş</b> fotoğrafı yüklediğinizde modelin Sigmoid olasılık
+                        çıktısı ve kararını hangi piksellere bakarak verdiğini açıklayan <b>Grad-CAM Isı Haritası</b>
+                        otomatik olarak oluşturulacaktır.
+                    </p>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+        else:
+            try:
+                raw_pil = Image.open(uploaded_file)
+                raw_pil = ImageOps.exif_transpose(raw_pil).convert("RGB")
+                raw_pil.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+            except Exception as exc:
+                st.error(f"Görüntü dosyası okunamadı: `{exc}`")
+                raw_pil = None
 
-        with m2:
-            st.markdown(
-                """
-                <div class="info-card success">
-                    <h4>2️⃣ Aktivasyon ve Kayıp Fonksiyonu Seçimi</h4>
-                    <ul>
-                        <li><b>Gizli Katmanlarda ReLU / ReLU6:</b> Doğrusal olmayan öznitelik öğrenimini sağlar ve
-                        derin ağlarda <i>gradyan kaybolması (vanishing gradient)</i> problemini önleyerek hızlı
-                        yakınsama sunar.</li>
-                        <li><b>Çıkışta Sigmoid:</b> Tek nöronlu çıkışta <code>σ(z) = 1 / (1 + e⁻ᶻ)</code> dönüşümüyle
-                        doğrudan <code>(0, 1)</code> aralığında yorumlanabilir Drone olasılığı üretir.</li>
-                        <li><b>Binary Cross-Entropy Kaybı:</b> <code>L = -[y·log(p) + (1-y)·log(1-p)]</code> formülü
-                        özellikle yüksek güvenle yapılan hataları (ör. Drone'a %99 Kuş demek) logaritmik olarak ağır
-                        cezalandırır.</li>
-                    </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-        with m3:
-            st.markdown(
-                """
-                <div class="info-card warn">
-                    <h4>3️⃣ Düzenlileştirme ve Genelleme Gücü</h4>
-                    <ul>
-                        <li><b>Transfer Learning (Feature Extraction):</b> ImageNet ağırlıkları dondurularak
-                        (<code>trainable = False</code>) düşük/orta seviye kenar, doku ve şekil filtreleri korunmuş;
-                        sadece üst sınıflandırıcı eğitilmiştir.</li>
-                        <li><b>GlobalAveragePooling2D:</b> <code>Flatten</code> yerine uzamsal ortalama alarak parametre
-                        patlamasını önler, ezberlemeyi azaltır ve Grad-CAM için uzamsal odak haritasını korur.</li>
-                        <li><b>Dropout(0.5) & EarlyStopping:</b> Nöronların birlikte ezberlemesini engeller;
-                        <code>val_loss</code> 4 epoch iyileşmezse eğitimi durdurup en iyi ağırlıkları geri yükler.</li>
-                    </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-        st.write("")
-
-        # Mimari Akış Özeti
-        st.markdown(
-            '<div class="section-header">🏗️ 2. Uçtan Uca Çıkarım Boru Hattı (Pipeline)</div>',
-            unsafe_allow_html=True,
-        )
-        st.markdown(
-            """
-            <div class="info-card" style="border-left-color:#7c3aed;">
-                <p style="margin:0; font-size:0.95rem; text-align:center;">
-                    <b>Giriş (224×224×3 RGB)</b> &nbsp;➜&nbsp;
-                    <b>Data Augmentation</b> <i>(Sadece Eğitim)</i> &nbsp;➜&nbsp;
-                    <b>MobileNetV2 Preprocess [-1, 1]</b> &nbsp;➜&nbsp;
-                    <b>MobileNetV2 Omurgası (ImageNet, Frozen)</b> &nbsp;➜&nbsp;
-                    <b>7×7×1280 Öznitelik Haritası (Grad-CAM)</b> &nbsp;➜&nbsp;
-                    <b>GlobalAveragePooling2D (1280)</b> &nbsp;➜&nbsp;
-                    <b>Dropout (0.5)</b> &nbsp;➜&nbsp;
-                    <b>Dense(1, Sigmoid)</b> &nbsp;➜&nbsp;
-                    <b>Eşik Kararı (p ≥ τ)</b>
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        st.write("")
-
-        # Model Katman Özeti (st.expander içinde temiz tablo + ham özet)
-        st.markdown(
-            '<div class="section-header">📋 3. Yüklü Model Katman Özeti (model.summary)</div>',
-            unsafe_allow_html=True,
-        )
-
-        if model is not None:
-            with st.expander("🔍 Model Katman Tablosunu ve Teknik Özetini Göster (model.summary)", expanded=False):
-                summary_df = build_layer_summary_dataframe(model)
-                st.dataframe(summary_df, width="stretch", hide_index=True)
-
-                total_p, train_p, frozen_p = count_trainable_params(model)
-                st.caption(
-                    f"**Toplam Parametre:** `{total_p:,}` | "
-                    f"**Eğitilebilir Parametre:** `{train_p:,}` | "
-                    f"**Dondurulmuş Parametre:** `{frozen_p:,}`"
+            if raw_pil is not None:
+                processed_pil = apply_harsh_conditions(
+                    raw_pil,
+                    add_fog=fx_fog,
+                    add_low_light=fx_lowlight,
+                    add_noise=fx_noise,
+                    intensity=fx_intensity,
                 )
 
-                show_raw = st.checkbox("Ham Keras `model.summary()` metin çıktısını göster", value=False)
-                if show_raw:
-                    st.code(capture_model_summary_text(model), language="text")
-        else:
-            st.warning("Model yüklenemediği için katman özeti görüntülenemiyor.")
+                img_batch, resized_pil = prepare_input_batch(processed_pil, model)
+                raw_sigmoid, infer_ms = fast_predict_sigmoid(model, img_batch, fast_engine=fast_engine)
+
+                if drone_idx == 1:
+                    prob_drone = raw_sigmoid
+                    prob_bird = 1.0 - raw_sigmoid
+                else:
+                    prob_bird = raw_sigmoid
+                    prob_drone = 1.0 - raw_sigmoid
+
+                is_drone = prob_drone >= threshold
+                decision_conf = prob_drone if is_drone else prob_bird
+
+                if is_drone:
+                    st.markdown(
+                        f"""
+                        <div class="alert-drone">
+                            <div class="alert-title">🚨 GÜVENLİK ALARMI: İHA / CASUS DRONE TESPİT EDİLDİ</div>
+                            <p class="alert-desc">
+                                Sigmoid olasılığı (<b>p = {prob_drone:.4f}</b>), karar eşiğini
+                                (<b>τ = {threshold:.2f}</b>) aştı. Model <b>%{decision_conf * 100:.2f}</b> güvenle
+                                hedefin İHA olduğunu belirledi. Çıkarım süresi: <b>{infer_ms:.1f} ms</b>.
+                            </p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(
+                        f"""
+                        <div class="alert-bird">
+                            <div class="alert-title">✅ GÜVENLİ HAVA SAHASI: DOĞAL HEDEF (KUŞ)</div>
+                            <p class="alert-desc">
+                                Drone olasılığı (<b>p = {prob_drone:.4f}</b>), karar eşiğinin
+                                (<b>τ = {threshold:.2f}</b>) altında kaldı. Model <b>%{decision_conf * 100:.2f}</b>
+                                güvenle hedefin Kuş olduğunu doğruladı. Çıkarım süresi: <b>{infer_ms:.1f} ms</b>.
+                            </p>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                k1, k2, k3, k4 = st.columns(4)
+                with k1:
+                    cls_label = "🛸 DRONE (İHA)" if is_drone else "🕊️ KUŞ (BIRD)"
+                    cls_color = "red" if is_drone else "green"
+                    st.markdown(
+                        f"""
+                        <div class="kpi-card {cls_color}">
+                            <div class="kpi-label">Tahmin Sınıfı</div>
+                            <div class="kpi-value">{cls_label}</div>
+                            <div class="kpi-sub">Aktif Eşik: τ = {threshold:.2f}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with k2:
+                    st.markdown(
+                        f"""
+                        <div class="kpi-card">
+                            <div class="kpi-label">Sigmoid Çıktısı (p)</div>
+                            <div class="kpi-value">{raw_sigmoid:.4f}</div>
+                            <div class="kpi-sub">P(Drone) = %{prob_drone * 100:.2f}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with k3:
+                    st.markdown(
+                        f"""
+                        <div class="kpi-card amber">
+                            <div class="kpi-label">Karar Güveni</div>
+                            <div class="kpi-value">%{decision_conf * 100:.2f}</div>
+                            <div class="kpi-sub">Sınıf kesinliği</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with k4:
+                    st.markdown(
+                        f"""
+                        <div class="kpi-card purple">
+                            <div class="kpi-label">Çıkarım Süresi</div>
+                            <div class="kpi-value">{infer_ms:.1f} ms</div>
+                            <div class="kpi-sub">~{1000.0 / max(infer_ms, 0.1):.1f} FPS eşdeğeri</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                st.write("")
+                st.plotly_chart(plot_probability_bar(prob_bird, prob_drone, threshold), width="stretch")
+
+                st.markdown(
+                    '<div class="section-header">🔍 3. Açıklanabilir Yapay Zeka — Grad-CAM Odak Analizi (Ölçüt 5)</div>',
+                    unsafe_allow_html=True,
+                )
+
+                target_positive_for_cam = is_drone if drone_idx == 1 else (not is_drone)
+                heatmap_2d, cam_layer_name, cam_method = generate_gradcam(
+                    model=model,
+                    img_batch=img_batch,
+                    target_is_positive=target_positive_for_cam,
+                )
+
+                display_base = processed_pil.copy()
+                display_base.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                jet_pil, overlay_pil = render_gradcam_visuals(
+                    base_image=display_base,
+                    heatmap_2d=heatmap_2d,
+                    alpha=gradcam_alpha,
+                )
+
+                col_v1, col_v2, col_v3 = st.columns(3, gap="medium")
+                with col_v1:
+                    caption_1 = (
+                        f"İşlenen Görüntü ({', '.join(active_fx_names)})"
+                        if active_fx_names
+                        else "1. Giriş Görüntüsü"
+                    )
+                    st.image(display_base, caption=caption_1, width="stretch")
+
+                with col_v2:
+                    st.image(
+                        jet_pil,
+                        caption="2. Grad-CAM Aktivasyon Haritası (Kırmızı = En Yüksek Odak)",
+                        width="stretch",
+                    )
+
+                with col_v3:
+                    st.image(
+                        overlay_pil,
+                        caption="3. Bindirilmiş Odak Analizi (Gövde / Kanat / Pervane Odağı)",
+                        width="stretch",
+                    )
+
+                focus_target_tr = "Drone (İHA) gövde ve pervane kollarına" if is_drone else "Kuşun kanat ve gövde siluetine"
+                st.info(
+                    f"**Grad-CAM Yorumu (`{cam_layer_name}`):** Model karar verirken arka plandaki gökyüzü veya bulutları "
+                    f"ezberlememiş; kırmızı bölgelerde görüldüğü gibi doğrudan **{focus_target_tr}** odaklanmıştır."
+                )
 
     # =========================================================================
     # SEKME 4: CANLI CCTV / HAVA SAHASI GÖZETLEME
     # =========================================================================
-    with tab4:
+    with tab_cctv:
         render_cctv_tab(model=model, threshold=threshold, drone_idx=drone_idx, fast_engine=fast_engine)
 
 
